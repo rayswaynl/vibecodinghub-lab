@@ -110,7 +110,7 @@
   .fp-crosshair::before { left: 10px; top: 3px; width: 2px; height: 16px; }
   .fp-crosshair::after { top: 10px; left: 3px; height: 2px; width: 16px; }
   .fp-bars {
-    position: absolute; left: 18px; bottom: 84px;
+    position: absolute; left: 14px; top: 58px;
     background: rgba(16, 18, 22, 0.85); border: 1px solid var(--border);
     border-left: 3px solid var(--gold); border-radius: 7px; padding: 10px 13px; width: 230px;
   }
@@ -1393,12 +1393,16 @@
         ctx.fillStyle = '#fff0b8';
         ctx.beginPath(); ctx.arc(it.screenX, it.baseY - 26 * it.scale, Math.max(2, 3.5 * it.scale), 0, Math.PI * 2); ctx.fill();
       }
-      if (fog > 0.08 && it.kind !== 'proj') {
-        ctx.fillStyle = `rgba(178, 152, 114, ${fog * 0.45})`;
-        ctx.fillRect(it.screenX - 80 * it.scale, it.baseY - 140 * it.scale, 160 * it.scale, 150 * it.scale);
-      }
       ctx.restore();
     }
+
+    // Smooth atmospheric golden horizon mist (no square boxes!)
+    const mist = ctx.createLinearGradient(0, horizon - 38, 0, horizon + 54);
+    mist.addColorStop(0, 'rgba(205, 174, 126, 0)');
+    mist.addColorStop(0.5, 'rgba(205, 174, 126, 0.24)');
+    mist.addColorStop(1, 'rgba(205, 174, 126, 0)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, horizon - 38, W, 92);
 
     // 4. First-Person Foreground Arms: Iron-rimmed Heater Shield (left) + Flemish Goedendag / Weapon (right)
     const bobX = Math.cos(fpBob * 0.5) * 8;
