@@ -467,6 +467,161 @@ const units = [];
 const projectiles = [];
 const particles = [];
 
+// Live Cloudflare WebSocket Multiplayer + Auto-Fill AI Bot State
+let ws = null;
+let myPlayerId = 'local';
+let myTeam = 0;
+let roomCode = 'public-1';
+let mpConnected = false;
+let mpRoster = [];
+let netSendTimer = 0;
+/** @type {Map<string, {id:string, name:string, team:number, faction:string, x:number, z:number, yaw:number, kind:string, mesh:THREE.Group}>} */
+const remotePeers = new Map();
+
+function makeNameplateSprite(label, isEnemy) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 56;
+  const g = c.getContext('2d');
+  g.fillStyle = isEnemy ? 'rgba(130,30,24,0.86)' : 'rgba(22,30,22,0.86)';
+  g.fillRect(6, 8, 244, 40);
+  g.strokeStyle = isEnemy ? '#ef7064' : '#e4b452';
+  g.lineWidth = 3;
+  g.strokeRect(6, 8, 244, 40);
+  g.fillStyle = '#f5ebd6';
+  g.font = 'bold 22px Segoe UI, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(label.slice(0, 18), 128, 29);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sp.scale.set(4.2, 0.92, 1);
+  return sp;
+}
+
+function renderRosterUI() {
+  const box = document.getElementById('rosterBox');
+  const listEl = document.getElementById('rosterList');
+  const stEl = document.getElementById('mpStatus');
+  const cntEl = document.getElementById('mpCounts');
+  if (!box || !listEl) return;
+  box.style.display = 'block';
+  const humans = mpRoster.filter((r) => !r.isBot).length;
+  const bots = mpRoster.filter((r) => r.isBot).length;
+  stEl.textContent = (mpConnected ? '🟢 ' : '🟡 SOLO · ') + roomCode;
+  cntEl.textContent = `${humans}H / ${bots}B`;
+  listEl.innerHTML = '';
+  for (const r of mpRoster) {
+    const fac = FACTIONS.find((f) => f.id === r.faction) || FACTIONS[0];
+    const row = document.createElement('div');
+    row.className = 'roster-item' + (r.isBot ? ' bot' : '');
+    const sideTag = r.team === 0 ? 'W' : 'E';
+    row.innerHTML =
+      `<span style="display:inline-flex;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">` +
+      `<span class="r-dot" style="background:${fac.css}"></span>${r.name}</span>` +
+      `<span style="color:${r.team === 0 ? '#9de07c' : '#f0867b'};font-weight:800;">${sideTag}</span>`;
+    listEl.appendChild(row);
+  }
+}
+
+function upsertRemotePeer(p) {
+  let peer = remotePeers.get(p.id);
+  const fac = FACTIONS.find((f) => f.id === p.faction) || FACTIONS[1];
+  if (!peer) {
+    const mesh = createUnitMesh(p.kind || 'knight', fac);
+    const plate = makeNameplateSprite(p.name || 'Player', p.team !== myTeam);
+    plate.position.set(0, p.kind === 'knight' ? 3.8 : 2.9, 0);
+    mesh.add(plate);
+    worldGroup.add(mesh);
+    peer = { id: p.id, name: p.name, team: p.team, faction: p.faction, x: p.x || 0, z: p.z || 0, yaw: p.yaw || 0, kind: p.kind || 'knight', mesh };
+    remotePeers.set(p.id, peer);
+  }
+  peer.x = p.x; peer.z = p.z; peer.yaw = p.yaw || 0;
+  peer.mesh.position.set(peer.x, 0, peer.z);
+  peer.mesh.rotation.y = -peer.yaw + Math.PI / 2;
+  if (p.swing && peer.mesh.userData.arm) peer.mesh.userData.arm.rotation.x = -0.8;
+}
+
+function sendNet(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    try { ws.send(JSON.stringify(obj)); } catch {}
+  }
+}
+
+function connectMultiplayer(playerName, room) {
+  if (ws) { try { ws.close(); } catch {} ws = null; }
+  remotePeers.clear();
+  roomCode = (room || 'public-1').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20) || 'public-1';
+  // Immediate local bot-filled roster while WebSocket connects (graceful fallback if offline)
+  mpRoster = [
+    { id: 'local', name: playerName, faction: selectedFaction.id, team: 0, isBot: false },
+    { id: 'bot-brabant', name: 'Hertog Jan [BOT]', faction: 'brabant', team: 0, isBot: true },
+    { id: 'bot-holland', name: 'Graaf Floris [BOT]', faction: 'holland', team: 1, isBot: true },
+    { id: 'bot-utrecht', name: 'Bisschop Willem [BOT]', faction: 'utrecht', team: 1, isBot: true },
+  ];
+  mpConnected = false;
+  renderRosterUI();
+
+  if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${proto}//${location.host}/api/ll1302/ws?room=${encodeURIComponent(roomCode)}&name=${encodeURIComponent(playerName)}&faction=${encodeURIComponent(selectedFaction.id)}`;
+  try {
+    ws = new WebSocket(wsUrl);
+  } catch {
+    return;
+  }
+  ws.addEventListener('open', () => {
+    mpConnected = true;
+    renderRosterUI();
+  });
+  ws.addEventListener('close', () => {
+    mpConnected = false;
+    renderRosterUI();
+  });
+  ws.addEventListener('message', (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'welcome') {
+        myPlayerId = msg.you.id;
+        myTeam = msg.you.team;
+        mpRoster = msg.roster || mpRoster;
+        renderRosterUI();
+        for (const peer of msg.peers || []) upsertRemotePeer(peer);
+        const humans = mpRoster.filter((r) => !r.isBot).length;
+        const bots = mpRoster.filter((r) => r.isBot).length;
+        showToast(`🌐 Joined room "${roomCode}" (${humans} human${humans === 1 ? '' : 's'}, ${bots} AI bots)`);
+      } else if (msg.type === 'roster') {
+        mpRoster = msg.roster || mpRoster;
+        renderRosterUI();
+        if (msg.joined && msg.joined.id !== myPlayerId) {
+          upsertRemotePeer(msg.joined);
+          showToast(`⚔️ ${msg.joined.name} joined the battle!`);
+        }
+      } else if (msg.type === 'peer_state') {
+        upsertRemotePeer(msg);
+      } else if (msg.type === 'peer_train') {
+        spawnUnit(msg.team, msg.kind, msg.x, msg.z);
+      } else if (msg.type === 'peer_order') {
+        units.filter((u) => u.team === msg.team).forEach((u, i) => {
+          u.stance = msg.order === 'hold' ? 'hold' : 'normal';
+          if (msg.order !== 'hold') u.targetPos = { x: msg.tx + ((i % 3) - 1) * 2.2, z: msg.tz + (Math.floor(i / 3) - 1) * 2.2 };
+        });
+      } else if (msg.type === 'peer_shot') {
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 5), matSteel);
+        bolt.position.set(msg.x, msg.y, msg.z);
+        worldGroup.add(bolt);
+        projectiles.push({ team: msg.team, mesh: bolt, vx: msg.vx, vy: msg.vy, vz: msg.vz, dmg: msg.dmg, life: 1.2 });
+      } else if (msg.type === 'peer_left') {
+        const old = remotePeers.get(msg.id);
+        if (old) { worldGroup.remove(old.mesh); remotePeers.delete(msg.id); }
+        mpRoster = msg.roster || mpRoster;
+        renderRosterUI();
+        showToast(`🏳️ ${msg.name} left — AI Bot filled the slot.`);
+      }
+    } catch {}
+  });
+}
+
 const toastEl = document.getElementById('toast');
 let toastTimer = 0;
 function showToast(msg) {
@@ -576,6 +731,9 @@ function initBattle() {
   rtsFocus.set(-24, 0, 0);
   started = true;
   document.getElementById('startOverlay').classList.add('hidden');
+  const pName = (document.getElementById('inpName')?.value || 'Commander').trim() || 'Commander';
+  const rCode = (document.getElementById('inpRoom')?.value || 'public-1').trim() || 'public-1';
+  connectMultiplayer(pName, rCode);
   showToast('Drag-select units · Right-click to march · Press F for 3D First-Person (Tab switches unit)!');
 }
 document.getElementById('btnStart').addEventListener('click', initBattle);
@@ -652,9 +810,11 @@ function issueSquadOrder(kind) {
       u.targetPos = { x: Math.max(-64, Math.min(64, tx + ((i % 4) - 1.5) * 2.4)), z: Math.max(-38, Math.min(38, tz + Math.floor(i / 4) * 2.4)) };
     });
     showToast(`⚔️ "${selectedFaction.short}! Voorwaarts!" (${list.length} troops)`);
+    sendNet({ type: 'order', order: 'charge', tx, tz });
   } else if (kind === 'hold') {
     list.forEach((u) => { u.stance = 'hold'; u.targetPos = null; });
     showToast(`🛡️ "Schildmuur! Hold!" (${list.length} troops)`);
+    sendNet({ type: 'order', order: 'hold', tx: 0, tz: 0 });
   } else {
     const ax = hero ? hero.x : -34, az = hero ? hero.z : 0;
     list.forEach((u, i) => {
@@ -663,6 +823,7 @@ function issueSquadOrder(kind) {
       u.targetPos = { x: ax + Math.cos(a) * 4.5, z: az + Math.sin(a) * 4.5 };
     });
     showToast(`🚩 "Rally to the banner!" (${list.length} troops)`);
+    sendNet({ type: 'order', order: 'follow', tx: ax, tz: az });
   }
 }
 document.getElementById('btnOrderCharge').addEventListener('click', () => issueSquadOrder('charge'));
@@ -676,6 +837,7 @@ function trainUnit(kind) {
   gold -= def.costG; grain -= def.costF;
   const u = spawnUnit(0, kind, -43 + (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 9);
   u.selected = true;
+  sendNet({ type: 'train', kind, x: u.x, z: u.z });
   showToast(`Trained ${def.label}`);
 }
 document.getElementById('btnTrainPike').addEventListener('click', () => trainUnit('pike'));
@@ -696,6 +858,7 @@ function triggerFpAttack() {
     bolt.rotateX(Math.PI / 2);
     worldGroup.add(bolt);
     projectiles.push({ team: 0, mesh: bolt, vx: dir.x * 46, vy: dir.y * 46 + 1.4, vz: dir.z * 46, dmg: Math.round(hero.dmg * 1.5), life: 1.4 });
+    sendNet({ type: 'shot', x: bolt.position.x, y: bolt.position.y, z: bolt.position.z, vx: dir.x * 46, vy: dir.y * 46 + 1.4, vz: dir.z * 46, dmg: Math.round(hero.dmg * 1.5) });
   } else {
     if (fpStamina < 15) return;
     fpStamina = Math.max(0, fpStamina - 15);
@@ -936,12 +1099,34 @@ function update(dt) {
     document.getElementById('fpStamFill').style.width = `${Math.max(0, fpStamina)}%`;
   }
 
-  // Enemy AI commander
+  // Sync local commander / First-Person hero state at 10Hz to Cloudflare BattleRoom
+  netSendTimer += dt;
+  if (netSendTimer >= 0.1 && mpConnected) {
+    netSendTimer = 0;
+    const h = units.find((u) => u.id === fpUnitId) || units.find((u) => u.team === 0);
+    if (h) {
+      sendNet({ type: 'state', x: h.x, z: h.z, yaw: mode === 'fp' ? fpYaw : h.yaw, kind: h.kind, mode, swing: fpSwing > 0.3 });
+    }
+  }
+
+  // Allied & Enemy AI Bot Commanders (auto-fill empty human slots so matches stay lively!)
   aiTimer -= dt;
   if (aiTimer <= 0) {
-    aiTimer = 3.4;
+    aiTimer = 3.2;
+    const allyBots = mpRoster.filter((r) => r.isBot && r.team === 0).length;
+    const enemyBots = mpRoster.filter((r) => r.isBot && r.team === 1).length;
+    const pUnits = units.filter((u) => u.team === 0);
     const eUnits = units.filter((u) => u.team === 1);
-    if (enemyGold >= 75 && eUnits.length < 18) {
+
+    // Allied AI Bot Lord sends free reinforcement waves if an allied slot is bot-filled
+    if (allyBots > 0 && pUnits.length < 14 && Math.random() < 0.55) {
+      const pick = Math.random() < 0.25 ? 'knight' : (Math.random() < 0.4 ? 'xbow' : 'pike');
+      const au = spawnUnit(0, pick, -42, (Math.random() - 0.5) * 10);
+      const br = BRIDGES[Math.random() < 0.5 ? 0 : 1];
+      au.targetPos = { x: br.x + 8, z: br.z + (Math.random() - 0.5) * 4 };
+    }
+
+    if (enemyBots > 0 && enemyGold >= 75 && eUnits.length < 18) {
       const pick = enemyGold >= 130 && Math.random() < 0.35 ? 'knight' : (Math.random() < 0.42 ? 'xbow' : 'pike');
       enemyGold -= UNIT_DEFS[pick].costG;
       const nu = spawnUnit(1, pick, 43, (Math.random() - 0.5) * 10);

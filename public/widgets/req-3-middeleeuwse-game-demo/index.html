@@ -153,6 +153,28 @@
   .fcard-head { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 14.5px; margin-bottom: 4px; }
   .fcard-sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
   .modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .mp-row {
+    display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end;
+    margin-bottom: 16px; background: #191d25; border: 1px solid #353027; border-radius: 8px; padding: 11px 13px;
+  }
+  .mp-field label { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; }
+  .mp-field input {
+    width: 100%; background: #11141a; color: var(--parchment); border: 1px solid #473d2e;
+    border-radius: 6px; padding: 7px 9px; font-size: 13px; font-family: ui-monospace, Consolas, monospace;
+  }
+  .mp-field input:focus { outline: none; border-color: var(--gold); }
+  .mp-badge { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #9de07c; padding: 7px 10px; background: rgba(105,168,79,0.14); border: 1px solid rgba(105,168,79,0.38); border-radius: 6px; white-space: nowrap; }
+  .roster-box {
+    position: fixed; top: 58px; right: 12px; z-index: 18; width: 224px;
+    background: rgba(16, 18, 23, 0.86); border: 1px solid var(--border);
+    border-top: 2px solid var(--border-hi); border-radius: 8px; padding: 8px 10px;
+    font-family: ui-monospace, Consolas, monospace; font-size: 11px;
+  }
+  .roster-head { display: flex; justify-content: space-between; color: var(--gold); font-weight: 800; margin-bottom: 6px; font-size: 10.5px; }
+  .roster-list { display: flex; flex-direction: column; gap: 4px; }
+  .roster-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--parchment); }
+  .roster-item.bot { color: var(--muted); }
+  .r-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; flex-shrink: 0; }
   .controls-strip { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); }
   .start-btn {
     background: linear-gradient(180deg, #ddb04c, #aa7923); color: #14110b;
@@ -160,7 +182,7 @@
     font-weight: 900; font-size: 14.5px; cursor: pointer;
   }
   .start-btn:hover { filter: brightness(1.08); }
-  @media (max-width: 720px) { .factions { grid-template-columns: 1fr; } .minimap-wrap { display: none; } }
+  @media (max-width: 720px) { .factions, .mp-row { grid-template-columns: 1fr; } .minimap-wrap, .roster-box { display: none; } }
 </style>
 </head>
 <body>
@@ -183,6 +205,14 @@
 </div>
 
 <div class="toast" id="toast"></div>
+
+<div class="roster-box" id="rosterBox" style="display:none;">
+  <div class="roster-head">
+    <span id="mpStatus">ONLINE · public-1</span>
+    <span id="mpCounts">1H / 3B</span>
+  </div>
+  <div class="roster-list" id="rosterList"></div>
+</div>
 
 <div class="fp-hud" id="fpHud">
   <div class="fp-crosshair"></div>
@@ -225,6 +255,17 @@
       Crossbowman (Pavise + 3D bolts), or Mounted Knight (horseback lance charge). Press <b>Tab</b> in first-person to hop between soldiers.
     </p>
     <div class="factions" id="factionGrid"></div>
+    <div class="mp-row">
+      <div class="mp-field">
+        <label for="inpName">Commander Name</label>
+        <input id="inpName" type="text" maxlength="20" value="Commander" placeholder="Your name" />
+      </div>
+      <div class="mp-field">
+        <label for="inpRoom">Multiplayer Room</label>
+        <input id="inpRoom" type="text" maxlength="20" value="public-1" placeholder="public-1" />
+      </div>
+      <div class="mp-badge">🌐 Live WS + Auto AI Bots</div>
+    </div>
     <div class="modal-foot">
       <div class="controls-strip">RTS: Drag Select · RMB Move/Attack · Wheel Zoom · <b>F = 3D First-Person</b> · <b>Tab = Next Unit</b></div>
       <button class="start-btn" id="btnStart">March into 3D Battle →</button>
