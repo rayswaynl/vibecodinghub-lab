@@ -15,6 +15,14 @@
       "author": "OpforFriendly",
       "request_id": 1,
       "entry": "widgets/req-1-kunnen-we-een-threejs-spelletje-make/index.html"
+    },
+    {
+      "slug": "req-3-middeleeuwse-game-demo",
+      "title": "Lage Landen 1302 — Medieval RTS + First-Person",
+      "description": "Low Countries 1302 medieval RTS (Vlaanderen, Holland, Brabant, Utrecht) inspired by C&C Generals, BFME & AoE2 with seamless First-Person Unit Control (press F).",
+      "author": "Ray",
+      "request_id": 3,
+      "entry": "widgets/req-3-middeleeuwse-game-demo/index.html"
     }
   ]
 }
