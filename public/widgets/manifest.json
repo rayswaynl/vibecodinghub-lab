@@ -1,0 +1,12 @@
+{
+  "project": "VibeCodingHub Lab",
+  "widgets": [
+    {
+      "slug": "starter-pulse",
+      "title": "Lab is live",
+      "description": "Eerste starter-widget van het omheinde VibeCodingHub Lab project. Ping de bot in #dev om nieuwe widgets toe te voegen.",
+      "author": "VibeCodingHub",
+      "request_id": 0
+    }
+  ]
+}
