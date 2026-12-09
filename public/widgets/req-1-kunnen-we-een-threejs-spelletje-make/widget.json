@@ -1,0 +1,9 @@
+{
+  "slug": "req-1-kunnen-we-een-threejs-spelletje-make",
+  "title": "3D Neon Runner",
+  "author": "OpforFriendly",
+  "request_id": 1,
+  "entry": "index.html",
+  "description": "Dodge neon blocks in a 3D lane runner, grab diamonds, and chase your highscore.",
+  "version": 1
+}
