@@ -3,19 +3,26 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-<title>Lage Landen 1302 — Medieval RTS + First-Person Unit Control</title>
+<title>Lage Landen 1302 — 3D Medieval RTS + First-Person Unit Control</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three/three.module.js",
+    "three/addons/loaders/GLTFLoader.js": "/vendor/three/GLTFLoader.js"
+  }
+}
+</script>
 <style>
   :root {
     --bg: #111418;
-    --panel: rgba(20, 23, 28, 0.94);
-    --panel-2: rgba(29, 33, 40, 0.96);
-    --border: #4a3f2f;
-    --border-hi: #b58d47;
-    --parchment: #efe3c8;
-    --muted: #b2a58c;
-    --gold: #e0b04f;
-    --crimson: #b83b32;
-    --green: #69a84f;
+    --panel: rgba(20, 22, 27, 0.92);
+    --panel-2: rgba(31, 34, 41, 0.96);
+    --border: #534532;
+    --border-hi: #c49b4f;
+    --parchment: #f0e4ca;
+    --muted: #b5a78e;
+    --gold: #e4b452;
+    --crimson: #be3d34;
   }
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
   html, body {
@@ -23,9 +30,14 @@
     background: var(--bg); color: var(--parchment);
     font-family: 'Segoe UI', Georgia, serif;
   }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #stage canvas { display: block; width: 100%; height: 100%; }
 
-  /* Top medieval resource & banner bar */
+  #selBox {
+    position: fixed; pointer-events: none; z-index: 12; display: none;
+    background: rgba(228, 180, 82, 0.16); border: 1.5px solid #e4b452;
+  }
+
   .topbar {
     position: fixed; top: 10px; left: 12px; right: 12px; z-index: 20;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -36,57 +48,45 @@
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     background: var(--panel); border: 1px solid var(--border);
     border-top: 2px solid var(--border-hi); border-radius: 8px;
-    padding: 7px 12px; box-shadow: 0 10px 26px rgba(0,0,0,0.55);
+    padding: 7px 12px; box-shadow: 0 10px 28px rgba(0,0,0,0.55);
   }
   .faction-badge {
     display: inline-flex; align-items: center; gap: 8px; font-weight: 800;
-    letter-spacing: 0.03em; font-size: 13.5px; color: var(--gold);
+    font-size: 13.5px; color: var(--gold); letter-spacing: 0.02em;
   }
-  .crest {
-    width: 18px; height: 18px; border-radius: 4px; border: 1px solid #d9b86c;
-    display: inline-block; flex-shrink: 0;
-  }
+  .crest { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #dec078; display: inline-block; }
   .stat { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--parchment); }
   .stat b { color: var(--gold); }
   .mode-pill {
-    font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; font-weight: 800;
+    font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 800;
     padding: 4px 10px; border-radius: 5px; letter-spacing: 0.06em; text-transform: uppercase;
-    background: rgba(224,176,79,0.16); border: 1px solid var(--border-hi); color: var(--gold);
+    background: rgba(228,180,82,0.16); border: 1px solid var(--border-hi); color: var(--gold);
   }
-  .mode-pill.fp { background: rgba(184,59,50,0.28); border-color: #e66a5e; color: #ffd4cf; }
+  .mode-pill.fp { background: rgba(190,61,52,0.32); border-color: #ea7468; color: #ffdad4; }
 
-  /* Bottom C&C / BFME command bar */
   .bottombar {
     position: fixed; bottom: 10px; left: 12px; right: 12px; z-index: 20;
     display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
     pointer-events: none;
   }
   .cmd-panel {
-    pointer-events: auto;
-    background: var(--panel); border: 1px solid var(--border);
-    border-top: 2px solid var(--border-hi); border-radius: 9px;
-    padding: 10px 12px; box-shadow: 0 12px 30px rgba(0,0,0,0.62);
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    pointer-events: auto; background: var(--panel);
+    border: 1px solid var(--border); border-top: 2px solid var(--border-hi);
+    border-radius: 9px; padding: 9px 11px; box-shadow: 0 12px 30px rgba(0,0,0,0.62);
+    display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
   }
   .btn {
     background: var(--panel-2); color: var(--parchment);
     border: 1px solid var(--border); border-radius: 6px;
-    padding: 7px 11px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
     display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px;
     transition: border-color 0.12s ease, transform 0.1s ease, background 0.12s ease;
   }
-  .btn:hover:not(:disabled) { border-color: var(--gold); background: #292d36; transform: translateY(-1px); }
-  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
-  .btn small { font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; color: var(--muted); font-weight: 600; }
-  .btn-fp {
-    background: linear-gradient(180deg, #5e221d, #3a1411);
-    border-color: #d66d5e; color: #fff1e8;
-  }
-  .btn-fp:hover:not(:disabled) { background: linear-gradient(180deg, #782b24, #4b1915); border-color: #ff9c8e; }
-  .btn-gold {
-    background: linear-gradient(180deg, #6d5222, #423113);
-    border-color: var(--gold); color: #fff6df;
-  }
+  .btn:hover:not(:disabled) { border-color: var(--gold); background: #2c303a; transform: translateY(-1px); }
+  .btn small { font-family: ui-monospace, Consolas, monospace; font-size: 10px; color: var(--muted); font-weight: 600; }
+  .btn-fp { background: linear-gradient(180deg, #69251f, #3e1511); border-color: #df7466; color: #fff3eb; }
+  .btn-gold { background: linear-gradient(180deg, #745724, #453314); border-color: var(--gold); color: #fff7e2; }
+
   .minimap-wrap {
     pointer-events: auto; background: var(--panel);
     border: 1px solid var(--border); border-top: 2px solid var(--border-hi);
@@ -94,100 +94,91 @@
   }
   #minimap { display: block; width: 176px; height: 112px; border-radius: 4px; cursor: pointer; }
 
-  /* First-Person HUD overlay */
-  .fp-hud {
-    position: fixed; inset: 0; pointer-events: none; z-index: 15; display: none;
-  }
+  .fp-hud { position: fixed; inset: 0; pointer-events: none; z-index: 16; display: none; }
   .fp-hud.active { display: block; }
   .fp-crosshair {
-    position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%);
-    width: 22px; height: 22px; opacity: 0.78;
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 22px; height: 22px; opacity: 0.82;
   }
   .fp-crosshair::before, .fp-crosshair::after {
-    content: ''; position: absolute; background: rgba(239, 227, 200, 0.9);
-    box-shadow: 0 0 4px rgba(0,0,0,0.9);
+    content: ''; position: absolute; background: rgba(245, 234, 210, 0.92);
+    box-shadow: 0 0 4px rgba(0,0,0,0.95);
   }
   .fp-crosshair::before { left: 10px; top: 3px; width: 2px; height: 16px; }
   .fp-crosshair::after { top: 10px; left: 3px; height: 2px; width: 16px; }
-  .fp-bars {
-    position: absolute; left: 14px; top: 58px;
-    background: rgba(16, 18, 22, 0.85); border: 1px solid var(--border);
-    border-left: 3px solid var(--gold); border-radius: 7px; padding: 10px 13px; width: 230px;
+  .fp-card {
+    position: absolute; left: 14px; top: 58px; width: 245px;
+    background: rgba(16, 18, 22, 0.86); border: 1px solid var(--border);
+    border-left: 3px solid var(--gold); border-radius: 7px; padding: 10px 13px;
   }
-  .fp-title { font-size: 12.5px; font-weight: 800; color: var(--gold); margin-bottom: 6px; }
-  .bar-track { width: 100%; height: 9px; background: #1d2027; border-radius: 4px; overflow: hidden; margin: 4px 0 7px; border: 1px solid #353028; }
+  .fp-title { font-size: 13px; font-weight: 800; color: var(--gold); margin-bottom: 6px; }
+  .bar-track { width: 100%; height: 9px; background: #1d2027; border-radius: 4px; overflow: hidden; margin: 3px 0 7px; border: 1px solid #39332a; }
   .bar-fill { height: 100%; transition: width 0.08s linear; }
-  .hp-fill { background: linear-gradient(90deg, #992924, #d6493e); }
-  .stam-fill { background: linear-gradient(90deg, #b0822a, #e8bf5a); }
+  .hp-fill { background: linear-gradient(90deg, #9d2a24, #de4d42); }
+  .stam-fill { background: linear-gradient(90deg, #b6872b, #ecc45f); }
   .fp-hint { font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; color: var(--muted); line-height: 1.45; }
 
-  /* Faction select / start overlay */
+  .toast {
+    position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 30;
+    background: rgba(18, 20, 25, 0.93); border: 1px solid var(--border-hi);
+    color: var(--parchment); padding: 7px 14px; border-radius: 7px;
+    font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+  }
+  .toast.show { opacity: 1; }
+
   .overlay {
     position: fixed; inset: 0; z-index: 40;
-    background: radial-gradient(circle at 50% 25%, rgba(44, 34, 20, 0.75), rgba(10, 12, 16, 0.94));
+    background: radial-gradient(circle at 50% 25%, rgba(56, 42, 22, 0.72), rgba(10, 12, 16, 0.94));
     display: flex; align-items: center; justify-content: center; padding: 18px;
   }
   .overlay.hidden { display: none; }
   .modal {
     width: 100%; max-width: 820px; background: #15181e;
     border: 1px solid var(--border); border-top: 3px solid var(--gold);
-    border-radius: 12px; padding: 24px 26px; box-shadow: 0 28px 80px rgba(0,0,0,0.75);
+    border-radius: 12px; padding: 24px 26px; box-shadow: 0 28px 80px rgba(0,0,0,0.78);
   }
   .modal-eyebrow {
-    font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; font-weight: 800;
+    font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 800;
     letter-spacing: 0.1em; color: var(--gold); text-transform: uppercase;
   }
-  .modal h1 { margin: 6px 0 8px; font-size: clamp(1.6rem, 3.2vw, 2.3rem); letter-spacing: -0.02em; color: #f6ebd1; }
-  .modal p { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
-  .factions {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px;
-  }
+  .modal h1 { margin: 6px 0 8px; font-size: clamp(1.65rem, 3.2vw, 2.35rem); color: #f6ebd1; }
+  .modal p { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .factions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin-bottom: 18px; }
   .fcard {
-    background: #1c2028; border: 1px solid #3a342a; border-radius: 9px; padding: 14px 15px;
+    background: #1c2028; border: 1px solid #3c352a; border-radius: 9px; padding: 13px 15px;
     text-align: left; cursor: pointer; color: var(--parchment);
-    transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+    transition: border-color 0.15s ease, transform 0.12s ease, background 0.12s ease;
   }
-  .fcard:hover, .fcard.selected { border-color: var(--gold); background: #232730; transform: translateY(-1px); }
-  .fcard-head { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 15px; margin-bottom: 5px; }
-  .fcard-sub { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+  .fcard:hover, .fcard.selected { border-color: var(--gold); background: #242832; transform: translateY(-1px); }
+  .fcard-head { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 14.5px; margin-bottom: 4px; }
+  .fcard-sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
   .modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .controls-strip { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: var(--muted); }
+  .controls-strip { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); }
   .start-btn {
-    background: linear-gradient(180deg, #d7a645, #a97924); color: #14110b;
-    border: 1px solid #f0cb75; border-radius: 8px; padding: 11px 22px;
-    font-weight: 900; font-size: 14.5px; cursor: pointer; letter-spacing: 0.02em;
+    background: linear-gradient(180deg, #ddb04c, #aa7923); color: #14110b;
+    border: 1px solid #f2ce78; border-radius: 8px; padding: 11px 22px;
+    font-weight: 900; font-size: 14.5px; cursor: pointer;
   }
   .start-btn:hover { filter: brightness(1.08); }
-
-  .toast {
-    position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 30;
-    background: rgba(18, 21, 26, 0.92); border: 1px solid var(--border-hi);
-    color: var(--parchment); padding: 7px 14px; border-radius: 7px;
-    font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none;
-    transition: opacity 0.2s ease;
-  }
-  .toast.show { opacity: 1; }
-
-  @media (max-width: 720px) {
-    .factions { grid-template-columns: 1fr; }
-    .minimap-wrap { display: none; }
-  }
+  @media (max-width: 720px) { .factions { grid-template-columns: 1fr; } .minimap-wrap { display: none; } }
 </style>
 </head>
 <body>
-<canvas id="game"></canvas>
+<div id="stage"></div>
+<div id="selBox"></div>
 
 <div class="topbar">
   <div class="bar-group">
     <span class="faction-badge"><span class="crest" id="crestBox"></span><span id="factionName">Graafschap Vlaanderen</span></span>
-    <span class="stat">Gold <b id="goldVal">240</b></span>
-    <span class="stat">Grain <b id="grainVal">160</b></span>
+    <span class="stat">Gold <b id="goldVal">260</b></span>
+    <span class="stat">Grain <b id="grainVal">180</b></span>
     <span class="stat">Forces <b id="popVal">0</b></span>
     <span class="stat">Enemy Keep <b id="enemyKeepVal">100%</b></span>
   </div>
   <div class="bar-group">
-    <span class="mode-pill" id="modePill">RTS COMMANDER</span>
+    <span class="mode-pill" id="modePill">3D RTS COMMANDER</span>
     <button class="btn btn-fp" id="btnToggleFP" style="flex-direction:row;align-items:center;padding:5px 10px;">⚔️ First-Person (F)</button>
+    <button class="btn" id="btnNextUnit" style="flex-direction:row;align-items:center;padding:5px 10px;display:none;">🔄 Next Unit (Tab)</button>
   </div>
 </div>
 
@@ -195,28 +186,28 @@
 
 <div class="fp-hud" id="fpHud">
   <div class="fp-crosshair"></div>
-  <div class="fp-bars">
+  <div class="fp-card">
     <div class="fp-title" id="fpUnitTitle">Flemish Goedendag Pikeman</div>
-    <div style="font-size:11px;color:#d6a7a1;">HP</div>
+    <div style="font-size:10.5px;color:#dda9a2;">HEALTH</div>
     <div class="bar-track"><div class="bar-fill hp-fill" id="fpHpFill" style="width:100%"></div></div>
-    <div style="font-size:11px;color:#e0c385;">STAMINA</div>
+    <div style="font-size:10.5px;color:#e3c686;">STAMINA</div>
     <div class="bar-track"><div class="bar-fill stam-fill" id="fpStamFill" style="width:100%"></div></div>
     <div class="fp-hint">
-      WASD Move · Q/E or Mouse Turn<br/>
-      LMB / Space: Strike · RMB / Shift: Shield Block<br/>
-      1 Charge · 2 Hold · 3 Follow · F RTS View
+      WASD Move · Mouse / Q-E Look<br/>
+      LMB / Space: Attack · RMB / Shift: Block<br/>
+      Tab: Switch Unit · 1/2/3: Squad Orders · F: RTS
     </div>
   </div>
 </div>
 
 <div class="bottombar">
-  <div class="cmd-panel" id="cmdPanel">
-    <button class="btn" id="btnTrainPike"><span>Train Pikeman</span><small>60g · 20gr · Anti-Cav</small></button>
+  <div class="cmd-panel">
+    <button class="btn" id="btnTrainPike"><span>Train Pikeman</span><small>60g · 20gr · Goedendag</small></button>
     <button class="btn" id="btnTrainXbow"><span>Train Crossbow</span><small>75g · 25gr · Pavise</small></button>
-    <button class="btn" id="btnTrainKnight"><span>Train Knight</span><small>130g · 40gr · Heavy</small></button>
-    <button class="btn btn-gold" id="btnOrderCharge"><span>1 · Charge!</span><small>Attack bridge</small></button>
+    <button class="btn" id="btnTrainKnight"><span>Train Knight</span><small>130g · 40gr · Mounted</small></button>
+    <button class="btn btn-gold" id="btnOrderCharge"><span>1 · Charge!</span><small>Attack forward</small></button>
     <button class="btn" id="btnOrderHold"><span>2 · Hold Line</span><small>Shield wall</small></button>
-    <button class="btn" id="btnOrderFollow"><span>3 · Rally</span><small>To hero / keep</small></button>
+    <button class="btn" id="btnOrderFollow"><span>3 · Rally</span><small>Follow banner</small></button>
   </div>
   <div class="minimap-wrap">
     <canvas id="minimap" width="176" height="112"></canvas>
@@ -225,1260 +216,23 @@
 
 <div class="overlay" id="startOverlay">
   <div class="modal">
-    <div class="modal-eyebrow">VibeCodingHub Lab · #3 Vertical Slice (Meshy/Tripo Ready)</div>
-    <h1>Lage Landen 1302</h1>
+    <div class="modal-eyebrow">VibeCodingHub Lab · #3 · Real 3D WebGL Low-Poly MVP (GLTFLoader Ready)</div>
+    <h1>Lage Landen 1302 — 3D</h1>
     <p>
-      Medieval Netherlands &amp; Flanders RTS inspired by <b>C&amp;C Generals, LOTR BFME &amp; AoE2</b> — with seamless
-      <b>First-Person Unit Control</b>. Command your polder army from above, capture windmills across the canal bridges,
-      then press <b>F</b> on any soldier to fight in first-person with Goedendag, shield &amp; squad shouts.
+      Low-poly painted 3D medieval RTS set in the Low Countries (<b>Vlaanderen, Holland, Brabant &amp; Utrecht</b>).
+      Command squads across polder canals &amp; windmills from above, then press <b>F</b> to drop into
+      <b>true 3D First-Person control</b> of <i>every individual unit</i> — Pikeman (Goedendag + shield),
+      Crossbowman (Pavise + 3D bolts), or Mounted Knight (horseback lance charge). Press <b>Tab</b> in first-person to hop between soldiers.
     </p>
     <div class="factions" id="factionGrid"></div>
     <div class="modal-foot">
-      <div class="controls-strip">RTS: Drag Select · Right-Click Move/Attack · WASD/Edges Pan · <b>F = First-Person Unit Control</b></div>
-      <button class="start-btn" id="btnStart">March to Battle →</button>
+      <div class="controls-strip">RTS: Drag Select · RMB Move/Attack · Wheel Zoom · <b>F = 3D First-Person</b> · <b>Tab = Next Unit</b></div>
+      <button class="start-btn" id="btnStart">March into 3D Battle →</button>
     </div>
   </div>
 </div>
 
-<script>
-(() => {
-  'use strict';
-
-  // Modular asset manifest hook for future Meshy/Tripo GLB/sprite integration
-  window.VCH_ASSET_MANIFEST = {
-    version: '0.1-vertical-slice',
-    theme: 'low-countries-1302',
-    readyForMeshyTripo: true,
-    factions: ['vlaanderen', 'holland', 'brabant', 'utrecht'],
-  };
-
-  const FACTIONS = [
-    {
-      id: 'vlaanderen',
-      name: 'Graafschap Vlaanderen',
-      short: 'Flanders',
-      primary: '#d8a62e',
-      secondary: '#1d1d1f',
-      accent: '#f0cf70',
-      pikeName: 'Goedendag Pikeman',
-      bonus: 'Guild Pikemen +25% damage vs cavalry · Iconic spiked Goedendag',
-      pikeDmgBonus: 1.25, xbowRangeBonus: 1.0, knightHpBonus: 1.0,
-    },
-    {
-      id: 'holland',
-      name: 'Graafschap Holland',
-      short: 'Holland',
-      primary: '#c4362c',
-      secondary: '#e2b23c',
-      accent: '#f3d277',
-      pikeName: 'Dyke Warden',
-      bonus: 'Pavise Crossbowmen +20% range · Muiderslot water-moated Keep',
-      pikeDmgBonus: 1.0, xbowRangeBonus: 1.2, knightHpBonus: 1.0,
-    },
-    {
-      id: 'brabant',
-      name: 'Hertogdom Brabant',
-      short: 'Brabant',
-      primary: '#23262c',
-      secondary: '#d9a938',
-      accent: '#f4ce6a',
-      pikeName: 'Ducal Halberdier',
-      bonus: 'Heavy Ducal Lancers +25% HP · Fortified limestone gatehouse',
-      pikeDmgBonus: 1.05, xbowRangeBonus: 1.0, knightHpBonus: 1.25,
-    },
-    {
-      id: 'utrecht',
-      name: 'Sticht Utrecht',
-      short: 'Utrecht',
-      primary: '#d9d5c8',
-      secondary: '#a82c26',
-      accent: '#f5efe0',
-      pikeName: 'Sticht Spearman',
-      bonus: 'Faster polder mill income (+20% Gold & Grain) · Balanced guard',
-      pikeDmgBonus: 1.05, xbowRangeBonus: 1.08, knightHpBonus: 1.05,
-    },
-  ];
-
-  const UNIT_DEFS = {
-    pike:   { label: 'Pikeman',  hp: 120, speed: 68,  range: 28,  dmg: 18, cd: 0.95, costG: 60,  costF: 20, r: 10 },
-    xbow:   { label: 'Crossbow', hp: 85,  speed: 62,  range: 195, dmg: 16, cd: 1.45, costG: 75,  costF: 25, r: 9  },
-    knight: { label: 'Knight',   hp: 210, speed: 96,  range: 32,  dmg: 26, cd: 1.05, costG: 130, costF: 40, r: 13 },
-  };
-
-  const WORLD_W = 2200;
-  const WORLD_H = 1400;
-  const CANAL_X = 1100;
-  const CANAL_W = 135;
-  const BRIDGES = [
-    { x: CANAL_X, y: 390, w: CANAL_W + 46, h: 118 },
-    { x: CANAL_X, y: 980, w: CANAL_W + 46, h: 118 },
-  ];
-
-  const canvas = document.getElementById('game');
-  const ctx = canvas.getContext('2d');
-  const mm = document.getElementById('minimap');
-  const mctx = mm.getContext('2d');
-
-  let W = window.innerWidth;
-  let H = window.innerHeight;
-  function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = window.innerWidth; H = window.innerHeight;
-    canvas.width = Math.floor(W * dpr);
-    canvas.height = Math.floor(H * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  window.addEventListener('resize', resize);
-  resize();
-
-  // State
-  let selectedFaction = FACTIONS[0];
-  let enemyFaction = FACTIONS[1];
-  let started = false;
-  let gameOver = null; // 'victory' | 'defeat' | null
-  let timeSec = 0;
-
-  let gold = 240, grain = 160;
-  let enemyGold = 200;
-  let nextId = 1;
-
-  const cam = { x: 260, y: 340 };
-  const keys = Object.create(null);
-  const mouse = { x: W / 2, y: H / 2, downL: false, downR: false, dragStart: null, dragNow: null };
-
-  // First-person state
-  let mode = 'rts'; // 'rts' | 'fp'
-  let fpUnitId = null;
-  let fpYaw = 0;
-  let fpPitch = 0;
-  let fpSwing = 0;       // 0..1 attack animation
-  let fpSwingHit = false;
-  let fpBlock = false;
-  let fpStamina = 100;
-  let fpShake = 0;
-  let fpBob = 0;
-
-  const buildings = [];
-  const units = [];
-  const projectiles = [];
-  const particles = [];
-  const floatTexts = [];
-  const trees = [];
-
-  // UI refs
-  const toastEl = document.getElementById('toast');
-  let toastTimer = 0;
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.add('show');
-    toastTimer = 2.6;
-  }
-
-  // Build faction picker cards
-  const factionGrid = document.getElementById('factionGrid');
-  FACTIONS.forEach((f, idx) => {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'fcard' + (idx === 0 ? ' selected' : '');
-    card.innerHTML =
-      `<div class="fcard-head"><span class="crest" style="background:linear-gradient(135deg,${f.primary} 55%,${f.secondary} 55%)"></span>${f.name}</div>` +
-      `<div class="fcard-sub">${f.bonus}</div>`;
-    card.addEventListener('click', () => {
-      selectedFaction = f;
-      document.querySelectorAll('.fcard').forEach((c) => c.classList.remove('selected'));
-      card.classList.add('selected');
-    });
-    factionGrid.appendChild(card);
-  });
-
-  function isOnBridge(x, y) {
-    for (const b of BRIDGES) {
-      if (Math.abs(x - b.x) <= b.w * 0.55 && Math.abs(y - b.y) <= b.h * 0.48) return true;
-    }
-    return false;
-  }
-  function isInWater(x, y) {
-    const wave = Math.sin(y * 0.004) * 32;
-    const cx = CANAL_X + wave;
-    if (Math.abs(x - cx) < CANAL_W * 0.5 && !isOnBridge(x, y)) return true;
-    return false;
-  }
-
-  function spawnUnit(team, kind, x, y) {
-    const base = UNIT_DEFS[kind];
-    const fac = team === 0 ? selectedFaction : enemyFaction;
-    const hp = Math.round(base.hp * (kind === 'knight' ? fac.knightHpBonus : 1));
-    const dmg = Math.round(base.dmg * (kind === 'pike' ? fac.pikeDmgBonus : 1));
-    const range = Math.round(base.range * (kind === 'xbow' ? fac.xbowRangeBonus : 1));
-    const u = {
-      id: nextId++,
-      team, kind, x, y,
-      vx: 0, vy: 0,
-      angle: team === 0 ? 0 : Math.PI,
-      hp, maxHp: hp, dmg, range,
-      speed: base.speed, cd: base.cd, r: base.r,
-      cooldown: Math.random() * 0.4,
-      selected: false,
-      targetPos: null,
-      targetId: null,
-      stance: 'normal', // 'normal' | 'hold'
-      flash: 0,
-      swingAnim: 0,
-    };
-    units.push(u);
-    return u;
-  }
-
-  function initBattle() {
-    enemyFaction = FACTIONS.find((f) => f.id !== selectedFaction.id) || FACTIONS[1];
-    document.getElementById('factionName').textContent = selectedFaction.name;
-    document.getElementById('crestBox').style.background =
-      `linear-gradient(135deg, ${selectedFaction.primary} 55%, ${selectedFaction.secondary} 55%)`;
-
-    buildings.length = 0; units.length = 0; projectiles.length = 0;
-    particles.length = 0; floatTexts.length = 0; trees.length = 0;
-    gold = 260; grain = 180; enemyGold = 210;
-    gameOver = null; mode = 'rts'; fpUnitId = null;
-
-    // Keeps + captureable polder windmills
-    buildings.push(
-      { id: 'keep_p', team: 0, type: 'keep', x: 300, y: 700, r: 66, hp: 1400, maxHp: 1400, label: `${selectedFaction.short} Keep` },
-      { id: 'keep_e', team: 1, type: 'keep', x: 1900, y: 700, r: 66, hp: 1400, maxHp: 1400, label: `${enemyFaction.short} Keep` },
-      { id: 'mill_1', team: 0, type: 'mill', x: 640, y: 380, r: 40, hp: 500, maxHp: 500, cap: 100, label: 'West Polder Mill' },
-      { id: 'mill_2', team: -1, type: 'mill', x: 960, y: 700, r: 40, hp: 500, maxHp: 500, cap: 0, label: 'Bridgehead Mill' },
-      { id: 'mill_3', team: 1, type: 'mill', x: 1560, y: 980, r: 40, hp: 500, maxHp: 500, cap: -100, label: 'East Polder Mill' }
-    );
-
-    // Decorative polder willows/oaks
-    for (let i = 0; i < 42; i++) {
-      const tx = 100 + ((i * 397) % (WORLD_W - 200));
-      const ty = 80 + ((i * 521) % (WORLD_H - 160));
-      if (isInWater(tx, ty) || isOnBridge(tx, ty)) continue;
-      if (buildings.some((b) => Math.hypot(b.x - tx, b.y - ty) < 130)) continue;
-      trees.push({ x: tx, y: ty, s: 16 + (i % 9) });
-    }
-
-    // Starting Flemish/Low Countries garrison
-    for (let i = 0; i < 5; i++) {
-      const u = spawnUnit(0, 'pike', 470 + (i % 2) * 32, 620 + i * 36);
-      u.selected = true;
-    }
-    for (let i = 0; i < 3; i++) {
-      const u = spawnUnit(0, 'xbow', 410, 645 + i * 44);
-      u.selected = true;
-    }
-    const champ = spawnUnit(0, 'knight', 525, 695);
-    champ.selected = true;
-
-    // Enemy defenders & bridge patrol
-    for (let i = 0; i < 4; i++) spawnUnit(1, 'pike', 1700, 610 + i * 42);
-    for (let i = 0; i < 3; i++) spawnUnit(1, 'xbow', 1765, 640 + i * 44);
-    spawnUnit(1, 'knight', 1320, 400);
-    spawnUnit(1, 'pike', 1290, 975);
-    spawnUnit(1, 'pike', 1315, 1005);
-
-    cam.x = Math.max(0, 480 - W * 0.45);
-    cam.y = Math.max(0, 700 - H * 0.5);
-    started = true;
-    document.getElementById('startOverlay').classList.add('hidden');
-    showToast('Select squads (drag) · Right-click to march · Press F for First-Person Control!');
-  }
-
-  document.getElementById('btnStart').addEventListener('click', initBattle);
-
-  function addParticles(x, y, color, count, speed = 70) {
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = (0.3 + Math.random() * 0.7) * speed;
-      particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.45 + Math.random() * 0.35, color, r: 2 + Math.random() * 2.5 });
-    }
-  }
-  function addFloat(x, y, text, color = '#f0cf70') {
-    floatTexts.push({ x, y, text, color, life: 1.0 });
-  }
-
-  // First-person toggle
-  function enterFirstPerson(unit) {
-    if (!unit || unit.hp <= 0) {
-      unit = units.find((u) => u.team === 0 && u.selected && u.hp > 0) || units.find((u) => u.team === 0 && u.hp > 0);
-    }
-    if (!unit) { showToast('No living soldier to control!'); return; }
-    fpUnitId = unit.id;
-    fpYaw = unit.angle;
-    fpPitch = 0;
-    fpStamina = 100;
-    fpBlock = false;
-    mode = 'fp';
-    document.getElementById('fpHud').classList.add('active');
-    const pill = document.getElementById('modePill');
-    pill.textContent = 'FIRST-PERSON COMBAT';
-    pill.classList.add('fp');
-    document.getElementById('btnToggleFP').textContent = '🗺️ Commander RTS (F)';
-    const unitTitle = unit.kind === 'pike' ? selectedFaction.pikeName : (unit.kind === 'knight' ? `${selectedFaction.short} Heavy Knight` : `${selectedFaction.short} Pavise Crossbow`);
-    document.getElementById('fpUnitTitle').textContent = unitTitle;
-    showToast(`First-Person Control: ${unitTitle} — WASD + LMB Strike · RMB Block · 1/2/3 Squad Orders`);
-  }
-
-  function exitFirstPerson() {
-    const u = units.find((x) => x.id === fpUnitId);
-    if (u) {
-      cam.x = Math.max(0, Math.min(WORLD_W - W, u.x - W * 0.5));
-      cam.y = Math.max(0, Math.min(WORLD_H - H, u.y - H * 0.5));
-    }
-    mode = 'rts';
-    fpBlock = false;
-    if (document.pointerLockElement === canvas) document.exitPointerLock();
-    document.getElementById('fpHud').classList.remove('active');
-    const pill = document.getElementById('modePill');
-    pill.textContent = 'RTS COMMANDER';
-    pill.classList.remove('fp');
-    document.getElementById('btnToggleFP').textContent = '⚔️ First-Person (F)';
-  }
-
-  function toggleFirstPerson() {
-    if (!started || gameOver) return;
-    if (mode === 'rts') enterFirstPerson();
-    else exitFirstPerson();
-  }
-  document.getElementById('btnToggleFP').addEventListener('click', toggleFirstPerson);
-
-  // Squad orders (usable in BOTH RTS and First-Person!)
-  function issueSquadOrder(kind) {
-    const hero = units.find((u) => u.id === fpUnitId);
-    const chosen = units.filter((u) => u.team === 0 && (mode === 'fp' ? (u.id !== fpUnitId && (!hero || Math.hypot(u.x - hero.x, u.y - hero.y) < 480)) : u.selected));
-    const list = chosen.length ? chosen : units.filter((u) => u.team === 0 && u.id !== fpUnitId);
-    if (!list.length) return;
-
-    if (kind === 'charge') {
-      const targetX = mode === 'fp' && hero ? hero.x + Math.cos(fpYaw) * 260 : 1200;
-      const targetY = mode === 'fp' && hero ? hero.y + Math.sin(fpYaw) * 260 : 680;
-      list.forEach((u, i) => {
-        u.stance = 'normal';
-        u.targetId = null;
-        u.targetPos = { x: Math.max(80, Math.min(WORLD_W - 80, targetX + ((i % 4) - 1.5) * 28)), y: Math.max(80, Math.min(WORLD_H - 80, targetY + Math.floor(i / 4) * 28)) };
-      });
-      showToast(`⚔️ "${selectedFaction.short}! Voorwaarts — Charge!" (${list.length} troops)`);
-    } else if (kind === 'hold') {
-      list.forEach((u) => { u.stance = 'hold'; u.targetPos = null; });
-      showToast(`🛡️ "Schildmuur! Hold the line!" (${list.length} troops)`);
-    } else if (kind === 'follow') {
-      const ax = hero ? hero.x : 480;
-      const ay = hero ? hero.y : 700;
-      list.forEach((u, i) => {
-        u.stance = 'normal';
-        u.targetId = null;
-        const a = (i / Math.max(1, list.length)) * Math.PI * 2;
-        u.targetPos = { x: ax + Math.cos(a) * 52, y: ay + Math.sin(a) * 52 };
-      });
-      showToast(`🚩 "Rally to the banner!" (${list.length} troops)`);
-    }
-  }
-
-  document.getElementById('btnOrderCharge').addEventListener('click', () => issueSquadOrder('charge'));
-  document.getElementById('btnOrderHold').addEventListener('click', () => issueSquadOrder('hold'));
-  document.getElementById('btnOrderFollow').addEventListener('click', () => issueSquadOrder('follow'));
-
-  function trainUnit(kind) {
-    if (!started || gameOver) return;
-    const def = UNIT_DEFS[kind];
-    if (gold < def.costG || grain < def.costF) { showToast(`Need ${def.costG} Gold & ${def.costF} Grain.`); return; }
-    gold -= def.costG; grain -= def.costF;
-    const keep = buildings.find((b) => b.id === 'keep_p');
-    const u = spawnUnit(0, kind, keep.x + 86 + (Math.random() - 0.5) * 35, keep.y + (Math.random() - 0.5) * 90);
-    u.selected = true;
-    addFloat(u.x, u.y - 16, `+${def.label}`, '#e0b04f');
-  }
-  document.getElementById('btnTrainPike').addEventListener('click', () => trainUnit('pike'));
-  document.getElementById('btnTrainXbow').addEventListener('click', () => trainUnit('xbow'));
-  document.getElementById('btnTrainKnight').addEventListener('click', () => trainUnit('knight'));
-
-  // First-person attack action
-  function triggerFpAttack() {
-    const hero = units.find((u) => u.id === fpUnitId && u.hp > 0);
-    if (!hero || fpSwing > 0.05) return;
-    if (hero.kind === 'xbow') {
-      if (fpStamina < 12) return;
-      fpStamina = Math.max(0, fpStamina - 12);
-      fpSwing = 1.0;
-      fpShake = 4;
-      projectiles.push({
-        team: 0, x: hero.x + Math.cos(fpYaw) * 16, y: hero.y + Math.sin(fpYaw) * 16,
-        vx: Math.cos(fpYaw) * 480, vy: Math.sin(fpYaw) * 480,
-        dmg: Math.round(hero.dmg * 1.45), life: 1.0,
-      });
-    } else {
-      if (fpStamina < 16) return;
-      fpStamina = Math.max(0, fpStamina - 16);
-      fpSwing = 1.0;
-      fpSwingHit = false;
-      fpShake = 5;
-    }
-  }
-
-  // Input listeners
-  window.addEventListener('keydown', (e) => {
-    const k = e.key.toLowerCase();
-    keys[k] = true;
-    if (!started) return;
-    if (k === 'f') { toggleFirstPerson(); }
-    else if (k === 'escape' && mode === 'fp') { exitFirstPerson(); }
-    else if (k === '1') { issueSquadOrder('charge'); }
-    else if (k === '2') { issueSquadOrder('hold'); }
-    else if (k === '3') { issueSquadOrder('follow'); }
-    else if (k === ' ' && mode === 'fp') { e.preventDefault(); triggerFpAttack(); }
-  });
-  window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
-
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('mousedown', (e) => {
-    if (!started || gameOver) return;
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
-    if (mode === 'fp') {
-      if (e.button === 0) {
-        if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
-        triggerFpAttack();
-      } else if (e.button === 2) {
-        fpBlock = true;
-      }
-      return;
-    }
-    const wx = sx + cam.x, wy = sy + cam.y;
-    if (e.button === 0) {
-      mouse.downL = true;
-      mouse.dragStart = { x: wx, y: wy, sx, sy };
-      mouse.dragNow = { x: wx, y: wy, sx, sy };
-    } else if (e.button === 2) {
-      // Right-click RTS move or attack
-      const sel = units.filter((u) => u.team === 0 && u.selected);
-      if (!sel.length) return;
-      const targetEnemy = units.find((u) => u.team === 1 && Math.hypot(u.x - wx, u.y - wy) < 26);
-      const targetBld = buildings.find((b) => b.team !== 0 && Math.hypot(b.x - wx, b.y - wy) < b.r + 12);
-      sel.forEach((u, idx) => {
-        u.stance = 'normal';
-        if (targetEnemy) {
-          u.targetId = targetEnemy.id;
-          u.targetPos = null;
-        } else if (targetBld) {
-          u.targetId = targetBld.id;
-          u.targetPos = { x: targetBld.x, y: targetBld.y };
-        } else {
-          u.targetId = null;
-          const cols = Math.ceil(Math.sqrt(sel.length));
-          const ox = ((idx % cols) - (cols - 1) / 2) * 28;
-          const oy = (Math.floor(idx / cols) - (Math.ceil(sel.length / cols) - 1) / 2) * 28;
-          u.targetPos = { x: Math.max(40, Math.min(WORLD_W - 40, wx + ox)), y: Math.max(40, Math.min(WORLD_H - 40, wy + oy)) };
-        }
-      });
-      addParticles(wx, wy, targetEnemy || targetBld ? '#d9534f' : '#e0b04f', 7, 45);
-    }
-  });
-
-  window.addEventListener('mousemove', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    mouse.x = e.clientX - rect.left;
-    mouse.y = e.clientY - rect.top;
-    if (mode === 'fp') {
-      if (document.pointerLockElement === canvas) {
-        fpYaw += e.movementX * 0.0032;
-        fpPitch = Math.max(-0.28, Math.min(0.28, fpPitch - e.movementY * 0.0022));
-      } else {
-        // Gentle turn near screen edges even without pointer lock
-        const nx = (mouse.x / W) - 0.5;
-        if (Math.abs(nx) > 0.25) fpYaw += nx * 0.032;
-      }
-      return;
-    }
-    if (mouse.downL && mouse.dragStart) {
-      mouse.dragNow = { x: mouse.x + cam.x, y: mouse.y + cam.y, sx: mouse.x, sy: mouse.y };
-    }
-  });
-
-  window.addEventListener('mouseup', (e) => {
-    if (mode === 'fp') {
-      if (e.button === 2) fpBlock = false;
-      return;
-    }
-    if (e.button === 0 && mouse.downL && mouse.dragStart && mouse.dragNow) {
-      const x1 = Math.min(mouse.dragStart.x, mouse.dragNow.x);
-      const y1 = Math.min(mouse.dragStart.y, mouse.dragNow.y);
-      const x2 = Math.max(mouse.dragStart.x, mouse.dragNow.x);
-      const y2 = Math.max(mouse.dragStart.y, mouse.dragNow.y);
-      const isClick = (x2 - x1) < 10 && (y2 - y1) < 10;
-      let picked = 0;
-      units.forEach((u) => {
-        if (u.team !== 0) return;
-        if (isClick) {
-          const hit = Math.hypot(u.x - mouse.dragNow.x, u.y - mouse.dragNow.y) < 22 && picked === 0;
-          u.selected = hit;
-          if (hit) picked++;
-        } else {
-          u.selected = u.x >= x1 && u.x <= x2 && u.y >= y1 && u.y <= y2;
-          if (u.selected) picked++;
-        }
-      });
-    }
-    mouse.downL = false;
-    mouse.dragStart = null;
-    mouse.dragNow = null;
-  });
-
-  mm.addEventListener('mousedown', (e) => {
-    if (mode !== 'rts') return;
-    const r = mm.getBoundingClientRect();
-    const wx = ((e.clientX - r.left) / mm.width) * WORLD_W;
-    const wy = ((e.clientY - r.top) / mm.height) * WORLD_H;
-    cam.x = Math.max(0, Math.min(WORLD_W - W, wx - W * 0.5));
-    cam.y = Math.max(0, Math.min(WORLD_H - H, wy - H * 0.5));
-  });
-
-  // Simulation update
-  let aiTimer = 2.0;
-  let ecoTimer = 0;
-
-  function update(dt) {
-    timeSec += dt;
-    if (toastTimer > 0) {
-      toastTimer -= dt;
-      if (toastTimer <= 0) toastEl.classList.remove('show');
-    }
-    if (!started || gameOver) return;
-
-    // Economy tick
-    ecoTimer += dt;
-    if (ecoTimer >= 1.0) {
-      ecoTimer -= 1.0;
-      const mult = selectedFaction.id === 'utrecht' ? 1.2 : 1.0;
-      const pMills = buildings.filter((b) => b.type === 'mill' && b.team === 0).length;
-      const eMills = buildings.filter((b) => b.type === 'mill' && b.team === 1).length;
-      gold += Math.round((8 + pMills * 11) * mult);
-      grain += Math.round((6 + pMills * 9) * mult);
-      enemyGold += 9 + eMills * 10;
-    }
-
-    // RTS Camera pan
-    if (mode === 'rts') {
-      const pan = 520 * dt;
-      if (keys['w'] || keys['arrowup']) cam.y -= pan;
-      if (keys['s'] || keys['arrowdown']) cam.y += pan;
-      if (keys['a'] || keys['arrowleft']) cam.x -= pan;
-      if (keys['d'] || keys['arrowright']) cam.x += pan;
-      cam.x = Math.max(0, Math.min(Math.max(0, WORLD_W - W), cam.x));
-      cam.y = Math.max(0, Math.min(Math.max(0, WORLD_H - H), cam.y));
-    }
-
-    // First-person hero update
-    const hero = mode === 'fp' ? units.find((u) => u.id === fpUnitId && u.hp > 0) : null;
-    if (mode === 'fp' && !hero) {
-      showToast('Your controlled soldier fell — returning to RTS Commander view!');
-      exitFirstPerson();
-    }
-    if (hero) {
-      if (keys['q'] || keys['arrowleft']) fpYaw -= 2.2 * dt;
-      if (keys['e'] || keys['arrowright']) fpYaw += 2.2 * dt;
-      fpBlock = Boolean(keys['shift'] || fpBlock);
-      let fwd = 0, strafe = 0;
-      if (keys['w'] || keys['arrowup']) fwd += 1;
-      if (keys['s'] || keys['arrowdown']) fwd -= 1;
-      if (keys['a']) strafe -= 1;
-      if (keys['d']) strafe += 1;
-      const mag = Math.hypot(fwd, strafe);
-      if (mag > 0) {
-        const sp = hero.speed * (fpBlock ? 0.6 : 1.38) * dt;
-        const dx = (Math.cos(fpYaw) * (fwd / mag) - Math.sin(fpYaw) * (strafe / mag)) * sp;
-        const dy = (Math.sin(fpYaw) * (fwd / mag) + Math.cos(fpYaw) * (strafe / mag)) * sp;
-        const nx = Math.max(30, Math.min(WORLD_W - 30, hero.x + dx));
-        const ny = Math.max(30, Math.min(WORLD_H - 30, hero.y + dy));
-        if (!isInWater(nx, ny)) { hero.x = nx; hero.y = ny; }
-        fpBob += dt * 10;
-      }
-      hero.angle = fpYaw;
-      fpStamina = Math.min(100, fpStamina + (fpBlock ? 8 : 22) * dt);
-      if (fpShake > 0) fpShake = Math.max(0, fpShake - dt * 18);
-
-      // Melee strike hit frame
-      if (fpSwing > 0) {
-        fpSwing = Math.max(0, fpSwing - dt * 2.7);
-        if (!fpSwingHit && fpSwing < 0.65 && hero.kind !== 'xbow') {
-          fpSwingHit = true;
-          const reach = hero.kind === 'pike' ? 76 : 64;
-          let hitAny = false;
-          for (const e of units) {
-            if (e.team === 0 || e.hp <= 0) continue;
-            const d = Math.hypot(e.x - hero.x, e.y - hero.y);
-            if (d > reach) continue;
-            const ang = Math.atan2(e.y - hero.y, e.x - hero.x);
-            let diff = Math.atan2(Math.sin(ang - fpYaw), Math.cos(ang - fpYaw));
-            if (Math.abs(diff) < 0.72) {
-              const bonus = (hero.kind === 'pike' && e.kind === 'knight') ? 1.55 : 1.25;
-              const dmg = Math.round(hero.dmg * bonus);
-              e.hp -= dmg; e.flash = 0.2;
-              addParticles(e.x, e.y, '#ffcf66', 10, 95);
-              addFloat(e.x, e.y - 14, `-${dmg}!`, '#ffde7d');
-              hitAny = true;
-            }
-          }
-          // Can also strike enemy keep
-          for (const b of buildings) {
-            if (b.team !== 1 || b.hp <= 0) continue;
-            if (Math.hypot(b.x - hero.x, b.y - hero.y) < b.r + 58) {
-              b.hp -= Math.round(hero.dmg * 1.4);
-              addParticles(b.x, b.y, '#e0b04f', 9, 80);
-              hitAny = true;
-            }
-          }
-          if (hitAny) fpShake = 8;
-        }
-      }
-
-      document.getElementById('fpHpFill').style.width = `${Math.max(0, (hero.hp / hero.maxHp) * 100)}%`;
-      document.getElementById('fpStamFill').style.width = `${Math.max(0, fpStamina)}%`;
-    }
-
-    // Enemy AI skirmish commander
-    aiTimer -= dt;
-    if (aiTimer <= 0) {
-      aiTimer = 3.2;
-      const eUnits = units.filter((u) => u.team === 1);
-      if (enemyGold >= 75 && eUnits.length < 18) {
-        const pick = enemyGold >= 130 && Math.random() < 0.35 ? 'knight' : (Math.random() < 0.45 ? 'xbow' : 'pike');
-        enemyGold -= UNIT_DEFS[pick].costG;
-        const ek = buildings.find((b) => b.id === 'keep_e');
-        if (ek && ek.hp > 0) {
-          const nu = spawnUnit(1, pick, ek.x - 86, ek.y + (Math.random() - 0.5) * 110);
-          const br = BRIDGES[Math.random() < 0.5 ? 0 : 1];
-          nu.targetPos = { x: br.x - 120, y: br.y + (Math.random() - 0.5) * 50 };
-        }
-      }
-      // Send idle enemy squads across bridges toward mills or player keep
-      eUnits.forEach((u) => {
-        if (!u.targetPos && !u.targetId && Math.random() < 0.45) {
-          const br = u.y < 690 ? BRIDGES[0] : BRIDGES[1];
-          u.targetPos = u.x > CANAL_X + 40 ? { x: br.x - 140, y: br.y } : { x: 350, y: 700 };
-        }
-      });
-    }
-
-    // Capture windmills
-    for (const b of buildings) {
-      if (b.type !== 'mill') continue;
-      let pNear = 0, eNear = 0;
-      for (const u of units) {
-        if (u.hp <= 0) continue;
-        if (Math.hypot(u.x - b.x, u.y - b.y) < 105) {
-          if (u.team === 0) pNear++; else eNear++;
-        }
-      }
-      if (pNear > eNear) {
-        b.cap = Math.min(100, b.cap + (pNear - eNear) * 18 * dt);
-        if (b.cap >= 100 && b.team !== 0) { b.team = 0; showToast(`🚩 Captured ${b.label}! (+Gold & Grain)`); }
-      } else if (eNear > pNear) {
-        b.cap = Math.max(-100, b.cap - (eNear - pNear) * 18 * dt);
-        if (b.cap <= -100 && b.team !== 1) { b.team = 1; showToast(`⚠️ Enemy seized ${b.label}!`); }
-      }
-    }
-
-    // Unit AI, movement & combat
-    for (const u of units) {
-      if (u.hp <= 0) continue;
-      if (u.flash > 0) u.flash -= dt;
-      if (u.swingAnim > 0) u.swingAnim = Math.max(0, u.swingAnim - dt * 3);
-      if (u.cooldown > 0) u.cooldown -= dt;
-      if (mode === 'fp' && u.id === fpUnitId) continue;
-
-      // Acquire nearest enemy within aggro radius
-      let target = null;
-      let bestD = u.kind === 'xbow' ? 270 : (u.stance === 'hold' ? 75 : 230);
-      if (u.targetId && typeof u.targetId === 'number') {
-        const forced = units.find((o) => o.id === u.targetId && o.hp > 0);
-        if (forced) { target = forced; bestD = Math.hypot(forced.x - u.x, forced.y - u.y); }
-        else u.targetId = null;
-      }
-      if (!target) {
-        for (const o of units) {
-          if (o.team === u.team || o.hp <= 0) continue;
-          const d = Math.hypot(o.x - u.x, o.y - u.y);
-          if (d < bestD) { bestD = d; target = o; }
-        }
-      }
-      const enemyKeep = buildings.find((b) => b.type === 'keep' && b.team !== u.team && b.hp > 0);
-      let attackKeep = false;
-      if (!target && enemyKeep && Math.hypot(enemyKeep.x - u.x, enemyKeep.y - u.y) < 230) {
-        target = enemyKeep;
-        bestD = Math.hypot(enemyKeep.x - u.x, enemyKeep.y - u.y) - enemyKeep.r;
-        attackKeep = true;
-      }
-
-      if (target) {
-        u.angle = Math.atan2(target.y - u.y, target.x - u.x);
-        if (bestD <= u.range + (attackKeep ? 18 : 6)) {
-          if (u.cooldown <= 0) {
-            u.cooldown = u.cd;
-            u.swingAnim = 1.0;
-            if (u.kind === 'xbow') {
-              const ang = Math.atan2(target.y - u.y, target.x - u.x);
-              projectiles.push({ team: u.team, x: u.x, y: u.y, vx: Math.cos(ang) * 410, vy: Math.sin(ang) * 410, dmg: u.dmg, life: 0.9 });
-            } else {
-              let dmg = u.dmg;
-              if (u.kind === 'pike' && target.kind === 'knight') dmg = Math.round(dmg * 1.45);
-              if (mode === 'fp' && target.id === fpUnitId && fpBlock) {
-                dmg = Math.round(dmg * 0.25);
-                fpShake = 4;
-                addParticles(target.x, target.y, '#e8e8ff', 6, 65);
-              } else {
-                addParticles(target.x, target.y, '#f2b84b', 5, 55);
-              }
-              target.hp -= dmg;
-              if (target.flash !== undefined) target.flash = 0.16;
-            }
-          }
-          continue;
-        }
-      }
-
-      // Move toward target or waypoint (routing via bridges across the canal!)
-      let dest = target ? { x: target.x, y: target.y } : u.targetPos;
-      if (dest && u.stance !== 'hold') {
-        const crossesCanal = (u.x < CANAL_X - 45 && dest.x > CANAL_X + 45) || (u.x > CANAL_X + 45 && dest.x < CANAL_X - 45);
-        if (crossesCanal && !isOnBridge(u.x, u.y)) {
-          const b0 = Math.abs(u.y - BRIDGES[0].y);
-          const b1 = Math.abs(u.y - BRIDGES[1].y);
-          const br = b0 < b1 ? BRIDGES[0] : BRIDGES[1];
-          dest = { x: br.x, y: br.y };
-        }
-        const dx = dest.x - u.x, dy = dest.y - u.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 8) {
-          u.angle = Math.atan2(dy, dx);
-          const nx = u.x + (dx / d) * u.speed * dt;
-          const ny = u.y + (dy / d) * u.speed * dt;
-          if (!isInWater(nx, ny)) { u.x = nx; u.y = ny; }
-          else if (!isInWater(u.x, ny)) { u.y = ny; }
-        } else if (!target) {
-          u.targetPos = null;
-        }
-      }
-    }
-
-    // Soft unit separation
-    for (let i = 0; i < units.length; i++) {
-      const a = units[i]; if (a.hp <= 0) continue;
-      for (let j = i + 1; j < units.length; j++) {
-        const b = units[j]; if (b.hp <= 0) continue;
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const d = Math.hypot(dx, dy);
-        const minD = a.r + b.r + 3;
-        if (d > 0.1 && d < minD) {
-          const push = (minD - d) * 0.25;
-          const px = (dx / d) * push, py = (dy / d) * push;
-          if (!isInWater(a.x - px, a.y - py)) { a.x -= px; a.y -= py; }
-          if (!isInWater(b.x + px, b.y + py)) { b.x += px; b.y += py; }
-        }
-      }
-    }
-
-    // Projectiles
-    for (let i = projectiles.length - 1; i >= 0; i--) {
-      const p = projectiles[i];
-      p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
-      let hit = false;
-      for (const u of units) {
-        if (u.team === p.team || u.hp <= 0) continue;
-        if (Math.hypot(u.x - p.x, u.y - p.y) < u.r + 7) {
-          const dmg = (mode === 'fp' && u.id === fpUnitId && fpBlock) ? Math.round(p.dmg * 0.2) : p.dmg;
-          u.hp -= dmg; u.flash = 0.16;
-          addParticles(p.x, p.y, '#e8d08a', 5, 55);
-          hit = true; break;
-        }
-      }
-      if (!hit) {
-        for (const b of buildings) {
-          if (b.type !== 'keep' || b.team === p.team || b.hp <= 0) continue;
-          if (Math.hypot(b.x - p.x, b.y - p.y) < b.r) { b.hp -= p.dmg; hit = true; break; }
-        }
-      }
-      if (hit || p.life <= 0) projectiles.splice(i, 1);
-    }
-
-    // Remove dead units
-    for (let i = units.length - 1; i >= 0; i--) {
-      if (units[i].hp <= 0) {
-        addParticles(units[i].x, units[i].y, '#a8332a', 10, 70);
-        if (units[i].team === 1) gold += 15;
-        units.splice(i, 1);
-      }
-    }
-
-    // Particles & floating text
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
-      if (p.life <= 0) particles.splice(i, 1);
-    }
-    for (let i = floatTexts.length - 1; i >= 0; i--) {
-      const f = floatTexts[i]; f.y -= 26 * dt; f.life -= dt;
-      if (f.life <= 0) floatTexts.splice(i, 1);
-    }
-
-    // Win/Loss check
-    const pk = buildings.find((b) => b.id === 'keep_p');
-    const ek = buildings.find((b) => b.id === 'keep_e');
-    if (ek && ek.hp <= 0) { gameOver = 'victory'; showToast(`🏆 VICTORY! ${selectedFaction.name} claims the Low Countries!`); if (mode === 'fp') exitFirstPerson(); }
-    else if (pk && pk.hp <= 0) { gameOver = 'defeat'; showToast('💀 Your Keep fell — refresh to rally again.'); if (mode === 'fp') exitFirstPerson(); }
-
-    // Top HUD stats
-    document.getElementById('goldVal').textContent = gold;
-    document.getElementById('grainVal').textContent = grain;
-    document.getElementById('popVal').textContent = units.filter((u) => u.team === 0).length;
-    document.getElementById('enemyKeepVal').textContent = ek ? `${Math.max(0, Math.round((ek.hp / ek.maxHp) * 100))}%` : '0%';
-  }
-
-  // -------------------- RENDER: RTS COMMANDER MODE --------------------
-  function drawBanner(x, y, fac, scale = 1) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.strokeStyle = '#3a2c1e';
-    ctx.lineWidth = 2 * scale;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -28 * scale); ctx.stroke();
-    const flutter = Math.sin(timeSec * 5 + x * 0.05) * 3 * scale;
-    ctx.fillStyle = fac.primary;
-    ctx.beginPath();
-    ctx.moveTo(0, -28 * scale);
-    ctx.lineTo(18 * scale, -24 * scale + flutter);
-    ctx.lineTo(15 * scale, -14 * scale + flutter);
-    ctx.lineTo(0, -14 * scale);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = fac.secondary; ctx.lineWidth = 1.2 * scale; ctx.stroke();
-    ctx.restore();
-  }
-
-  function renderRTS() {
-    ctx.save();
-    ctx.translate(-cam.x, -cam.y);
-
-    // Rich polder grass & muddy soil patches
-    const grd = ctx.createLinearGradient(0, 0, WORLD_W, WORLD_H);
-    grd.addColorStop(0, '#3a4a2b');
-    grd.addColorStop(0.5, '#435230');
-    grd.addColorStop(1, '#364227');
-    ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-
-    // Subtle medieval field furrows & dirt roads
-    ctx.strokeStyle = 'rgba(28, 34, 19, 0.28)';
-    ctx.lineWidth = 2;
-    for (let y = 60; y < WORLD_H; y += 70) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke();
-    }
-    // Muddy road connecting keeps across bridges
-    ctx.strokeStyle = '#5c4b36';
-    ctx.lineWidth = 54;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(300, 700); ctx.lineTo(640, 390); ctx.lineTo(1560, 390); ctx.lineTo(1900, 700);
-    ctx.moveTo(300, 700); ctx.lineTo(640, 980); ctx.lineTo(1560, 980); ctx.lineTo(1900, 700);
-    ctx.stroke();
-
-    // Winding Dutch polder canal
-    ctx.fillStyle = '#254454';
-    ctx.beginPath();
-    for (let y = 0; y <= WORLD_H; y += 40) {
-      const cx = CANAL_X + Math.sin(y * 0.004) * 32 - CANAL_W / 2;
-      if (y === 0) ctx.moveTo(cx, y); else ctx.lineTo(cx, y);
-    }
-    for (let y = WORLD_H; y >= 0; y -= 40) {
-      const cx = CANAL_X + Math.sin(y * 0.004) * 32 + CANAL_W / 2;
-      ctx.lineTo(cx, y);
-    }
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#6f5c41'; ctx.lineWidth = 8; ctx.stroke();
-
-    // Wooden bridges
-    for (const b of BRIDGES) {
-      ctx.fillStyle = '#694a2e';
-      ctx.fillRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
-      ctx.strokeStyle = '#382515'; ctx.lineWidth = 3;
-      ctx.strokeRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
-      ctx.strokeStyle = 'rgba(30,18,10,0.45)'; ctx.lineWidth = 2;
-      for (let px = b.x - b.w / 2 + 12; px < b.x + b.w / 2; px += 14) {
-        ctx.beginPath(); ctx.moveTo(px, b.y - b.h / 2); ctx.lineTo(px, b.y + b.h / 2); ctx.stroke();
-      }
-    }
-
-    // Buildings (Keeps + Windmills)
-    for (const b of buildings) {
-      const fac = b.team === 0 ? selectedFaction : (b.team === 1 ? enemyFaction : { primary: '#8e8777', secondary: '#2c2924' });
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
-      ctx.beginPath(); ctx.ellipse(b.x + 8, b.y + 12, b.r * 1.05, b.r * 0.72, 0, 0, Math.PI * 2); ctx.fill();
-
-      if (b.type === 'keep') {
-        // Muiderslot / Flemish brick keep with 4 corner towers
-        ctx.fillStyle = b.team === 0 ? '#7a4536' : '#655c55';
-        ctx.fillRect(b.x - 46, b.y - 38, 92, 76);
-        ctx.strokeStyle = '#2d221c'; ctx.lineWidth = 3; ctx.strokeRect(b.x - 46, b.y - 38, 92, 76);
-        for (const [ox, oy] of [[-46, -38], [46, -38], [-46, 38], [46, 38]]) {
-          ctx.fillStyle = b.team === 0 ? '#8c4e3c' : '#736a62';
-          ctx.beginPath(); ctx.arc(b.x + ox, b.y + oy, 17, 0, Math.PI * 2); ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#33404f';
-          ctx.beginPath(); ctx.arc(b.x + ox, b.y + oy, 10, 0, Math.PI * 2); ctx.fill();
-        }
-        drawBanner(b.x, b.y - 14, fac, 1.35);
-      } else {
-        // Dutch wooden post-mill (standaardmolen)
-        ctx.fillStyle = '#6c5138';
-        ctx.beginPath(); ctx.arc(b.x, b.y, 24, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#2c1f14'; ctx.lineWidth = 2.5; ctx.stroke();
-        // Rotating sails
-        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(timeSec * 0.9);
-        ctx.strokeStyle = '#dfd1b3'; ctx.lineWidth = 4;
-        for (let i = 0; i < 4; i++) {
-          ctx.rotate(Math.PI / 2);
-          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(36, 0); ctx.stroke();
-        }
-        ctx.restore();
-        drawBanner(b.x + 26, b.y + 8, fac, 0.9);
-      }
-
-      // Label + HP / Capture bar
-      ctx.fillStyle = '#efe3c8'; ctx.font = 'bold 12px Segoe UI, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(b.label, b.x, b.y + b.r + 16);
-      if (b.type === 'keep') {
-        const bw = 92;
-        ctx.fillStyle = '#181412'; ctx.fillRect(b.x - bw / 2, b.y - b.r - 12, bw, 7);
-        ctx.fillStyle = b.team === 0 ? '#69a84f' : '#c94338';
-        ctx.fillRect(b.x - bw / 2, b.y - b.r - 12, bw * Math.max(0, b.hp / b.maxHp), 7);
-      }
-    }
-
-    // Units
-    for (const u of units) {
-      const fac = u.team === 0 ? selectedFaction : enemyFaction;
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
-      ctx.beginPath(); ctx.ellipse(u.x + 2, u.y + 7, u.r * 0.95, u.r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
-
-      if (u.selected && u.team === 0) {
-        ctx.strokeStyle = '#e8c15d'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(u.x, u.y, u.r + 5, 0, Math.PI * 2); ctx.stroke();
-      }
-      // Body & surcoat
-      ctx.fillStyle = u.flash > 0 ? '#ffffff' : fac.primary;
-      ctx.beginPath(); ctx.arc(u.x, u.y, u.r, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = fac.secondary; ctx.lineWidth = 2.2; ctx.stroke();
-      // Steel kettle helmet
-      ctx.fillStyle = '#9aa3ad';
-      ctx.beginPath(); ctx.arc(u.x, u.y - 2, u.r * 0.52, 0, Math.PI * 2); ctx.fill();
-
-      // Weapon silhouette (Goedendag pike / crossbow / lance)
-      const wx = Math.cos(u.angle), wy = Math.sin(u.angle);
-      ctx.strokeStyle = u.kind === 'xbow' ? '#6d4c2f' : '#cbd4dc';
-      ctx.lineWidth = u.kind === 'knight' ? 3 : 2.2;
-      const len = u.kind === 'pike' ? 22 : (u.kind === 'knight' ? 24 : 14);
-      ctx.beginPath();
-      ctx.moveTo(u.x + wx * 4, u.y + wy * 4);
-      ctx.lineTo(u.x + wx * (len + u.swingAnim * 8), u.y + wy * (len + u.swingAnim * 8));
-      ctx.stroke();
-
-      // Tiny HP bar when damaged
-      if (u.hp < u.maxHp) {
-        ctx.fillStyle = '#181412'; ctx.fillRect(u.x - 12, u.y - u.r - 9, 24, 4);
-        ctx.fillStyle = u.team === 0 ? '#79bf59' : '#d6493e';
-        ctx.fillRect(u.x - 12, u.y - u.r - 9, 24 * Math.max(0, u.hp / u.maxHp), 4);
-      }
-    }
-
-    // Trees
-    for (const t of trees) {
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.beginPath(); ctx.arc(t.x + 5, t.y + 6, t.s, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#2d4024';
-      ctx.beginPath(); ctx.arc(t.x, t.y, t.s, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#3c552f';
-      ctx.beginPath(); ctx.arc(t.x - 4, t.y - 4, t.s * 0.65, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // Arrows/bolts
-    ctx.strokeStyle = '#f0deb0'; ctx.lineWidth = 2;
-    for (const p of projectiles) {
-      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); ctx.stroke();
-    }
-
-    // Particles & floating text
-    for (const p of particles) {
-      ctx.globalAlpha = Math.max(0, p.life);
-      ctx.fillStyle = p.color;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    for (const f of floatTexts) {
-      ctx.globalAlpha = Math.max(0, f.life);
-      ctx.fillStyle = f.color; ctx.font = 'bold 13px Segoe UI, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(f.text, f.x, f.y);
-    }
-    ctx.globalAlpha = 1;
-
-    // Drag selection box
-    if (mouse.downL && mouse.dragStart && mouse.dragNow) {
-      const rx = Math.min(mouse.dragStart.x, mouse.dragNow.x);
-      const ry = Math.min(mouse.dragStart.y, mouse.dragNow.y);
-      const rw = Math.abs(mouse.dragNow.x - mouse.dragStart.x);
-      const rh = Math.abs(mouse.dragNow.y - mouse.dragStart.y);
-      ctx.fillStyle = 'rgba(224, 176, 79, 0.16)';
-      ctx.fillRect(rx, ry, rw, rh);
-      ctx.strokeStyle = '#e0b04f'; ctx.lineWidth = 1.6;
-      ctx.strokeRect(rx, ry, rw, rh);
-    }
-
-    ctx.restore();
-
-    // Warm golden-hour vignette
-    const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.35, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(12, 10, 8, 0.36)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, W, H);
-  }
-
-  // -------------------- RENDER: TRUE FIRST-PERSON UNIT CONTROL --------------------
-  function renderFirstPerson() {
-    const hero = units.find((u) => u.id === fpUnitId);
-    if (!hero) return;
-
-    const sx = (Math.random() - 0.5) * fpShake;
-    const sy = (Math.random() - 0.5) * fpShake + Math.sin(fpBob) * 3.5;
-    const horizon = H * (0.45 + fpPitch * 0.7) + sy;
-    const fov = 1.12; // ~64 deg horizontal
-
-    ctx.save();
-    ctx.translate(sx, 0);
-
-    // 1. Overcast North Sea golden-hour sky
-    const sky = ctx.createLinearGradient(0, 0, 0, horizon);
-    sky.addColorStop(0, '#2a323e');
-    sky.addColorStop(0.55, '#596068');
-    sky.addColorStop(0.85, '#a88c66');
-    sky.addColorStop(1, '#d7b377');
-    ctx.fillStyle = sky;
-    ctx.fillRect(-16, 0, W + 32, Math.max(0, horizon + 4));
-
-    // Distant low sun glow
-    const sunRel = Math.atan2(Math.sin(0.35 - fpYaw), Math.cos(0.35 - fpYaw));
-    const sunX = W * 0.5 + (sunRel / (fov * 0.5)) * (W * 0.5);
-    const sunG = ctx.createRadialGradient(sunX, horizon - 45, 10, sunX, horizon - 45, 220);
-    sunG.addColorStop(0, 'rgba(255, 228, 165, 0.65)');
-    sunG.addColorStop(1, 'rgba(255, 228, 165, 0)');
-    ctx.fillStyle = sunG;
-    ctx.fillRect(0, 0, W, horizon + 60);
-
-    // 2. Muddy polder ground with perspective depth bands
-    const gnd = ctx.createLinearGradient(0, horizon, 0, H);
-    gnd.addColorStop(0, '#6e654d');
-    gnd.addColorStop(0.18, '#4c4932');
-    gnd.addColorStop(0.55, '#3b3725');
-    gnd.addColorStop(1, '#262118');
-    ctx.fillStyle = gnd;
-    ctx.fillRect(-16, horizon, W + 32, H - horizon + 16);
-
-    // Perspective ground grid lines to convey motion & depth
-    ctx.strokeStyle = 'rgba(20, 16, 10, 0.25)';
-    ctx.lineWidth = 1.2;
-    for (let i = 1; i <= 10; i++) {
-      const t = (i * i) / 100;
-      const gy = horizon + t * (H - horizon);
-      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
-    }
-
-    // 3. Collect all 3D world entities in front of camera (buildings, trees, units, projectiles)
-    const bill = [];
-    const proj = (wx, wy) => {
-      const dx = wx - hero.x, dy = wy - hero.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 10 || dist > 1150) return null;
-      const ang = Math.atan2(dy, dx);
-      const rel = Math.atan2(Math.sin(ang - fpYaw), Math.cos(ang - fpYaw));
-      if (Math.abs(rel) > fov * 0.72) return null;
-      const depth = dist * Math.cos(rel);
-      if (depth < 12) return null;
-      const screenX = W * 0.5 + (Math.tan(rel) / Math.tan(fov * 0.5)) * (W * 0.5);
-      const scale = (H * 0.55) / depth;
-      const baseY = horizon + 28 * scale;
-      return { screenX, baseY, scale, depth };
-    };
-
-    for (const b of buildings) {
-      const pr = proj(b.x, b.y);
-      if (pr) bill.push({ kind: 'bld', b, ...pr });
-    }
-    for (const t of trees) {
-      const pr = proj(t.x, t.y);
-      if (pr) bill.push({ kind: 'tree', t, ...pr });
-    }
-    for (const u of units) {
-      if (u.id === hero.id || u.hp <= 0) continue;
-      const pr = proj(u.x, u.y);
-      if (pr) bill.push({ kind: 'unit', u, ...pr });
-    }
-    for (const p of projectiles) {
-      const pr = proj(p.x, p.y);
-      if (pr) bill.push({ kind: 'proj', p, ...pr });
-    }
-    bill.sort((a, b) => b.depth - a.depth);
-
-    // Draw sorted 3D billboards with atmospheric fog
-    for (const it of bill) {
-      const fog = Math.min(0.65, it.depth / 1200);
-      ctx.save();
-      if (it.kind === 'bld') {
-        const b = it.b;
-        const bw = (b.type === 'keep' ? 140 : 62) * it.scale;
-        const bh = (b.type === 'keep' ? 115 : 92) * it.scale;
-        ctx.fillStyle = b.type === 'keep' ? (b.team === 0 ? '#7a4536' : '#5e5650') : '#6b4e34';
-        ctx.fillRect(it.screenX - bw / 2, it.baseY - bh, bw, bh);
-        // Battlements or windmill sails
-        if (b.type === 'keep') {
-          ctx.fillStyle = '#42362e';
-          ctx.fillRect(it.screenX - bw * 0.56, it.baseY - bh * 1.18, bw * 0.24, bh * 1.18);
-          ctx.fillRect(it.screenX + bw * 0.32, it.baseY - bh * 1.18, bw * 0.24, bh * 1.18);
-        } else {
-          ctx.save();
-          ctx.translate(it.screenX, it.baseY - bh * 0.72);
-          ctx.rotate(timeSec * 0.9);
-          ctx.strokeStyle = '#e5d5b3'; ctx.lineWidth = Math.max(2, 4 * it.scale);
-          for (let s = 0; s < 4; s++) {
-            ctx.rotate(Math.PI / 2);
-            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(bh * 0.65, 0); ctx.stroke();
-          }
-          ctx.restore();
-        }
-      } else if (it.kind === 'tree') {
-        const th = 56 * it.scale;
-        ctx.fillStyle = '#3b2c1e'; ctx.fillRect(it.screenX - 4 * it.scale, it.baseY - th * 0.45, 8 * it.scale, th * 0.45);
-        ctx.fillStyle = '#2d4224';
-        ctx.beginPath(); ctx.arc(it.screenX, it.baseY - th * 0.68, th * 0.42, 0, Math.PI * 2); ctx.fill();
-      } else if (it.kind === 'unit') {
-        const u = it.u;
-        const fac = u.team === 0 ? selectedFaction : enemyFaction;
-        const uh = (u.kind === 'knight' ? 68 : 52) * it.scale;
-        const uw = (u.kind === 'knight' ? 36 : 22) * it.scale;
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.35)';
-        ctx.beginPath(); ctx.ellipse(it.screenX, it.baseY, uw * 0.7, uw * 0.22, 0, 0, Math.PI * 2); ctx.fill();
-        // Horse silhouette for knights
-        if (u.kind === 'knight') {
-          ctx.fillStyle = '#473629';
-          ctx.fillRect(it.screenX - uw * 0.55, it.baseY - uh * 0.58, uw * 1.1, uh * 0.44);
-        }
-        // Surcoat torso
-        ctx.fillStyle = u.flash > 0 ? '#ffffff' : fac.primary;
-        ctx.fillRect(it.screenX - uw * 0.36, it.baseY - uh * 0.82, uw * 0.72, uh * 0.54);
-        ctx.strokeStyle = fac.secondary; ctx.lineWidth = Math.max(1, 2 * it.scale);
-        ctx.strokeRect(it.screenX - uw * 0.36, it.baseY - uh * 0.82, uw * 0.72, uh * 0.54);
-        // Kettle helm
-        ctx.fillStyle = '#aeb6bf';
-        ctx.beginPath(); ctx.arc(it.screenX, it.baseY - uh * 0.92, uw * 0.28, Math.PI, 0); ctx.fill();
-        ctx.fillRect(it.screenX - uw * 0.38, it.baseY - uh * 0.92, uw * 0.76, Math.max(2, 3.5 * it.scale));
-        // Polearm / lance rising above shoulder
-        ctx.strokeStyle = '#d3dbe2'; ctx.lineWidth = Math.max(1.5, 2.8 * it.scale);
-        ctx.beginPath();
-        ctx.moveTo(it.screenX + uw * 0.4, it.baseY - uh * 0.3);
-        ctx.lineTo(it.screenX + uw * 0.45, it.baseY - uh * 1.38);
-        ctx.stroke();
-        // Enemy health bar above head
-        if (u.team === 1) {
-          const bw = Math.max(24, uw * 1.1);
-          ctx.fillStyle = 'rgba(14,12,10,0.75)'; ctx.fillRect(it.screenX - bw / 2, it.baseY - uh * 1.2, bw, 5);
-          ctx.fillStyle = '#d6493e'; ctx.fillRect(it.screenX - bw / 2, it.baseY - uh * 1.2, bw * Math.max(0, u.hp / u.maxHp), 5);
-        }
-      } else if (it.kind === 'proj') {
-        ctx.fillStyle = '#fff0b8';
-        ctx.beginPath(); ctx.arc(it.screenX, it.baseY - 26 * it.scale, Math.max(2, 3.5 * it.scale), 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // Smooth atmospheric golden horizon mist (no square boxes!)
-    const mist = ctx.createLinearGradient(0, horizon - 38, 0, horizon + 54);
-    mist.addColorStop(0, 'rgba(205, 174, 126, 0)');
-    mist.addColorStop(0.5, 'rgba(205, 174, 126, 0.24)');
-    mist.addColorStop(1, 'rgba(205, 174, 126, 0)');
-    ctx.fillStyle = mist;
-    ctx.fillRect(0, horizon - 38, W, 92);
-
-    // 4. First-Person Foreground Arms: Iron-rimmed Heater Shield (left) + Flemish Goedendag / Weapon (right)
-    const bobX = Math.cos(fpBob * 0.5) * 8;
-    const bobY = Math.abs(Math.sin(fpBob * 0.5)) * 10;
-
-    // Left hand: Heater Shield (raises across center when blocking!)
-    ctx.save();
-    const shieldX = fpBlock ? W * 0.34 : W * 0.16 + bobX;
-    const shieldY = fpBlock ? H * 0.58 : H * 0.78 + bobY;
-    ctx.translate(shieldX, shieldY);
-    ctx.rotate(fpBlock ? 0.06 : -0.18);
-    ctx.fillStyle = '#4e3722';
-    ctx.beginPath();
-    ctx.moveTo(-120, -140); ctx.lineTo(120, -140); ctx.lineTo(108, 60); ctx.lineTo(0, 170); ctx.lineTo(-108, 60);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#8b939c'; ctx.lineWidth = 11; ctx.stroke();
-    // Faction stripe on inner shield rim
-    ctx.strokeStyle = selectedFaction.primary; ctx.lineWidth = 4; ctx.stroke();
-    ctx.restore();
-
-    // Right hand: Goedendag spiked iron-collared polearm / Knight sword / Crossbow
-    ctx.save();
-    const swingAngle = Math.sin(fpSwing * Math.PI) * -0.85;
-    const thrust = Math.sin(fpSwing * Math.PI) * 110;
-    ctx.translate(W * 0.78 - bobX - thrust * 0.45, H * 0.88 + bobY - thrust * 0.65);
-    ctx.rotate(-0.32 + swingAngle);
-    // Wooden haft
-    ctx.fillStyle = '#6c4b2d';
-    ctx.fillRect(-14, -360, 28, 420);
-    ctx.strokeStyle = '#2d1d10'; ctx.lineWidth = 3; ctx.strokeRect(-14, -360, 28, 420);
-    // Iron Goedendag collar + rivets
-    ctx.fillStyle = '#737c86';
-    ctx.fillRect(-20, -370, 40, 44);
-    ctx.strokeRect(-20, -370, 40, 44);
-    // Forged iron top spike
-    ctx.fillStyle = '#c4cdd6';
-    ctx.beginPath(); ctx.moveTo(-12, -370); ctx.lineTo(0, -490); ctx.lineTo(12, -370); ctx.closePath(); ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.restore();
-  }
-
-  function renderMinimap() {
-    mctx.fillStyle = '#2a3322';
-    mctx.fillRect(0, 0, mm.width, mm.height);
-    const sx = mm.width / WORLD_W, sy = mm.height / WORLD_H;
-    mctx.fillStyle = '#244759';
-    mctx.fillRect((CANAL_X - CANAL_W / 2) * sx, 0, CANAL_W * sx, mm.height);
-    for (const b of buildings) {
-      mctx.fillStyle = b.team === 0 ? '#e0b04f' : (b.team === 1 ? '#d94d42' : '#9c9689');
-      mctx.fillRect(b.x * sx - 4, b.y * sy - 4, 8, 8);
-    }
-    for (const u of units) {
-      mctx.fillStyle = u.id === fpUnitId ? '#ffffff' : (u.team === 0 ? '#8ef066' : '#ff6659');
-      mctx.fillRect(u.x * sx - 1.5, u.y * sy - 1.5, 3, 3);
-    }
-    if (mode === 'rts') {
-      mctx.strokeStyle = '#efe3c8'; mctx.lineWidth = 1;
-      mctx.strokeRect(cam.x * sx, cam.y * sy, W * sx, H * sy);
-    }
-  }
-
-  let lastTs = performance.now();
-  function frame(now) {
-    const dt = Math.min(0.05, (now - lastTs) / 1000);
-    lastTs = now;
-    update(dt);
-    if (mode === 'fp') renderFirstPerson();
-    else renderRTS();
-    renderMinimap();
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
-})();
-</script>
+<script type="module" src="./game3d.js"></script>
 </body>
 </html>
 
