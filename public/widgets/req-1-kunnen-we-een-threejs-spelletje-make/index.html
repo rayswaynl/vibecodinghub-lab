@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D Neon Runner - VibeCodingHub Lab</title>
+<style>
+:root{--bg:#0a0d12;--card:#11161f;--accent:#a3ff12;--text:#f3f6fb;--muted:#8a94a6;--line:#1d2635}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100%}
+body{display:flex;flex-direction:column;align-items:center;padding:16px;gap:12px}
+header{width:100%;max-width:960px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:1.25rem;margin:0;letter-spacing:.04em}
+h1 span{color:var(--accent);text-shadow:0 0 14px rgba(163,255,18,.45)}
+.hud{display:flex;gap:8px;flex-wrap:wrap}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 12px;min-width:92px}
+.stat small{display:block;color:var(--muted);font-size:.7rem;text-transform:uppercase;letter-spacing:.08em}
+.stat b{font-size:1.1rem;font-variant-numeric:tabular-nums}
+.stage{position:relative;display:block;width:100%;max-width:960px;aspect-ratio:16/9;background:#05070b;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 12px 40px rgba(163,255,18,.08)}
+@media (max-width:600px){.stage{aspect-ratio:4/4.4}.stat{min-width:0;flex:1}}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(10,13,18,.74);text-align:center;padding:20px}
+.overlay.hidden{display:none}
+.overlay h2{margin:0;font-size:clamp(1.6rem,4vw,2.6rem);color:var(--accent);text-shadow:0 0 18px rgba(163,255,18,.55)}
+.overlay p{margin:0;color:var(--muted);max-width:46ch;line-height:1.45}
+button{font:inherit;cursor:pointer;background:var(--accent);color:#0a0d12;border:0;border-radius:10px;padding:10px 18px;font-weight:700;letter-spacing:.03em}
+button.ghost{background:transparent;color:var(--text);border:1px solid #2a3547}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.hint{color:var(--muted);font-size:.85rem;max-width:960px;text-align:center;margin:0}
+kbd{background:#1a2230;border:1px solid #2a3547;border-radius:5px;padding:1px 6px;color:var(--text);font-size:.8rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>3D <span>Neon Runner</span></h1>
+  <div class="hud">
+    <div class="stat"><small>Score</small><b id="score">0</b></div>
+    <div class="stat"><small>Best</small><b id="best">0</b></div>
+    <div class="stat"><small>Tempo</small><b id="tempo">x1.00</b></div>
+    <div class="stat"><small>Diamonds</small><b id="coins">0</b></div>
+  </div>
+</header>
+<main class="stage" id="stage">
+  <canvas id="game" role="img" aria-label="3D neon runner game"></canvas>
+  <div class="overlay" id="overlay">
+    <h2 id="ovTitle">3D Neon Runner</h2>
+    <p id="ovText"></p>
+    <button id="ovBtn" type="button">Start run</button>
+  </div>
+</main>
+<div class="controls">
+  <button id="pause" class="ghost" type="button">Pause</button>
+  <button id="restart" type="button">Restart</button>
+</div>
+<p class="hint">Keys: <kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>A</kbd> <kbd>D</kbd> &middot; Pause <kbd>P</kbd> &middot; Touch: swipe, or tap the left or right half</p>
+<script>
+(() => {
+  "use strict";
+  const BEST_KEY = "vch-req1-neon-runner-best";
+  const LANES = 3, LANE_W = 2.4, CAM_H = 2.6, NEAR = 0.5, PZ = 5, DRAW_Z = 110;
+  const START_SPEED = 16, MAX_SPEED = 34, GRID = 3;
+  const MAG = "255,46,136", LIME = "163,255,18";
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const stage = document.getElementById("stage");
+  const ui = {};
+  ["score", "best", "tempo", "coins", "overlay", "ovTitle", "ovText", "ovBtn", "restart", "pause"]
+    .forEach((id) => { ui[id] = document.getElementById(id); });
+
+  let W = 1, H = 1, F = 1, HOR = 1, dpr = 1;
+  let state = "ready";
+  let rows = [], particles = [];
+  let dist = 0, elapsed = 0, speed = START_SPEED, sinceRow = 0, nextGap = 5;
+  let lastFree = [1], pLane = 1, px = 0, score = 0, coinCount = 0;
+  let best = loadBest(), newBest = false;
+  let shake = 0, flash = 0, overAt = 0, lastTime = performance.now();
+  let tapStart = null;
+
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const laneX = (l) => (l - 1) * LANE_W;
+
+  function loadBest() {
+    try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) { return 0; }
+  }
+  function saveBest() {
+    try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) { /* storage unavailable */ }
+  }
+
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(1, r.width);
+    H = Math.max(1, r.height);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    F = Math.min(W * 0.62, H * 1.0);
+    HOR = H * 0.34;
+  }
+
+  // Perspective projection: camera sits at x=0, z=0, height CAM_H.
+  function P(x, y, z) {
+    const s = F / z;
+    return [W / 2 + x * s, HOR - (y - CAM_H) * s];
+  }
+
+  function path(pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  }
+
+  function box(x0, x1, y0, y1, z0, z1, rgb, fa) {
+    if (z0 < NEAR) z0 = NEAR;
+    if (z1 <= z0) return;
+    const A = P(x0, y0, z0), B = P(x1, y0, z0), C = P(x1, y1, z0), D = P(x0, y1, z0);
+    const E = P(x0, y0, z1), Fv = P(x1, y0, z1), G = P(x1, y1, z1), Hv = P(x0, y1, z1);
+    const alpha = Math.max(0.25, 1 - z0 / DRAW_Z);
+
+    path([D, C, G, Hv]);
+    ctx.fillStyle = `rgba(${rgb},${fa * 1.6 * alpha})`;
+    ctx.fill();
+
+    if (x0 > 0) path([A, D, Hv, E]);
+    else if (x1 < 0) path([B, C, G, Fv]);
+    if (x0 > 0 || x1 < 0) {
+      ctx.fillStyle = `rgba(${rgb},${fa * 0.9 * alpha})`;
+      ctx.fill();
+    }
+
+    path([A, B, C, D]);
+    ctx.fillStyle = `rgba(10,13,18,${0.82})`;
+    ctx.fill();
+
+    const edges = [[A, B], [B, C], [C, D], [D, A], [E, Fv], [Fv, G], [G, Hv], [Hv, E], [A, E], [B, Fv], [C, G], [D, Hv]];
+    ctx.beginPath();
+    for (const [p, q] of edges) { ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); }
+    ctx.strokeStyle = `rgba(${rgb},${0.18 * alpha})`;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(${rgb},${0.95 * alpha})`;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  function drawCoin(x, z) {
+    if (z < NEAR) return;
+    const p = P(x, 1.0, z);
+    const r = Math.max(4, (F / z) * 0.35);
+    ctx.beginPath();
+    ctx.moveTo(p[0], p[1] - r * 1.3);
+    ctx.lineTo(p[0] + r, p[1]);
+    ctx.lineTo(p[0], p[1] + r * 1.3);
+    ctx.lineTo(p[0] - r, p[1]);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(${LIME},0.25)`;
+    ctx.fill();
+    ctx.shadowColor = `rgb(${LIME})`;
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = `rgb(${LIME})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  function drawBackground() {
+    const g = ctx.createLinearGradient(0, 0, 0, HOR);
+    g.addColorStop(0, "#05070b");
+    g.addColorStop(1, "#18101f");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, HOR + 1);
+
+    const sr = Math.min(W, H) * 0.16, sx = W / 2, sy = HOR - sr * 0.15;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.clip();
+    const sg = ctx.createLinearGradient(0, sy - sr, 0, sy + sr);
+    sg.addColorStop(0, "rgba(255,46,136,0.95)");
+    sg.addColorStop(0.6, "rgba(255,110,60,0.5)");
+    sg.addColorStop(1, "rgba(255,46,136,0)");
+    ctx.fillStyle = sg;
+    ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+    ctx.fillStyle = "#0b0f17";
+    for (let i = 0; i < 6; i++) {
+      ctx.fillRect(sx - sr, sy + sr * (0.05 + i * 0.14), sr * 2, 1 + i * 0.9);
+    }
+    ctx.restore();
+
+    ctx.fillStyle = "#0b0f17";
+    ctx.fillRect(0, HOR, W, H - HOR);
+    const hg = ctx.createLinearGradient(0, HOR - H * 0.08, 0, HOR + H * 0.04);
+    hg.addColorStop(0, `rgba(${LIME},0)`);
+    hg.addColorStop(0.9, `rgba(${LIME},0.18)`);
+    hg.addColorStop(1, `rgba(${LIME},0)`);
+    ctx.fillStyle = hg;
+    ctx.fillRect(0, HOR - H * 0.08, W, H * 0.12);
+  }
+
+  function drawGrid() {
+    ctx.lineWidth = 1;
+    const off = dist % GRID;
+    for (let z = GRID - off; z < DRAW_Z; z += GRID) {
+      if (z < NEAR) continue;
+      const a = Math.pow(1 - z / DRAW_Z, 1.6) * 0.55;
+      const p1 = P(-14, 0, z), p2 = P(14, 0, z);
+      ctx.strokeStyle = `rgba(${LIME},${a})`;
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = `rgba(${LIME},0.16)`;
+    ctx.beginPath();
+    for (let i = -3; i <= 2; i++) {
+      const x = (i + 0.5) * LANE_W;
+      const a = P(x, 0, NEAR), b = P(x, 0, DRAW_Z);
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+    }
+    ctx.stroke();
+  }
+
+  // far=true draws rows still ahead of the player, far=false draws rows already passed.
+  function drawRows(far) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = rows[i];
+      if ((r.z > PZ) !== far) continue;
+      for (let l = 0; l < LANES; l++) {
+        const cx = laneX(l);
+        if (r.block[l]) box(cx - 0.8, cx + 0.8, 0, r.h[l], r.z, r.z + 1.2, MAG, 0.28);
+        else if (r.coin[l]) drawCoin(cx, r.z + 0.6);
+      }
+    }
+  }
+
+  function drawPlayer() {
+    const bob = state === "running" ? Math.sin(elapsed * 12) * 0.05 : 0;
+    box(px - 0.55, px + 0.55, 0, 1.1 + bob, PZ - 0.35, PZ + 0.65, LIME, 0.35);
+  }
+
+  function burst(x, y, z, rgb, n) {
+    const [sx, sy] = P(x, y, z);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 60 + Math.random() * 220;
+      const life = 0.5 + Math.random() * 0.5;
+      particles.push({ x: sx, y: sy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, life, max: life, rgb });
+    }
+  }
+
+  function drawParticles(dtp) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      if (dtp > 0) {
+        p.life -= dtp;
+        p.x += p.vx * dtp;
+        p.y += p.vy * dtp;
+        p.vy += 420 * dtp;
+      }
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      ctx.fillStyle = `rgba(${p.rgb},${Math.min(1, p.life / p.max)})`;
+      ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+    }
+  }
+
+  function drawVignette() {
+    const vg = ctx.createRadialGradient(W / 2, H * 0.55, Math.min(W, H) * 0.3, W / 2, H * 0.55, Math.max(W, H) * 0.75);
+    vg.addColorStop(0, "rgba(0,0,0,0)");
+    vg.addColorStop(1, "rgba(5,7,11,0.85)");
+    ctx.fillStyle = vg;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+  }
+
+  function render(dt) {
+    const dtp = state === "paused" ? 0 : dt;
+    shake = Math.max(0, shake - dt * 40);
+    flash = Math.max(0, flash - dt * 2.5);
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    ctx.fillStyle = "#05070b";
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+    drawBackground();
+    drawGrid();
+    drawRows(true);
+    drawPlayer();
+    drawRows(false);
+    drawParticles(dtp);
+    drawVignette();
+    ctx.restore();
+    if (flash > 0) {
+      ctx.fillStyle = `rgba(255,46,136,${flash * 0.35})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function nextGapFor() {
+    const base = Math.max(9.5, 13 - elapsed * 0.04);
+    return base * (0.9 + Math.random() * 0.25);
+  }
+
+  // Each row keeps at least one free lane that sits next to the previous row's free lane,
+  // so every dodge is reachable in one lane switch.
+  function spawnRow() {
+    const p = lastFree[(Math.random() * lastFree.length) | 0];
+    const cand = [p - 1, p, p + 1].filter((l) => l >= 0 && l < LANES);
+    const free = cand[(Math.random() * cand.length) | 0];
+    const block = [false, false, false], coin = [false, false, false], h = [1.4, 1.4, 1.4];
+    for (let l = 0; l < LANES; l++) {
+      if (l === free) continue;
+      block[l] = Math.random() < 0.6;
+    }
+    for (let l = 0; l < LANES; l++) {
+      h[l] = 1.2 + Math.random() * 0.9;
+      coin[l] = !block[l] && Math.random() < 0.4;
+    }
+    rows.push({ z: DRAW_Z, block, coin, h, done: false });
+    lastFree = [0, 1, 2].filter((l) => !block[l]);
+  }
+
+  function crash() {
+    state = "over";
+    overAt = performance.now();
+    shake = 18;
+    flash = 1;
+    burst(px, 0.9, PZ, MAG, 36);
+    newBest = score > best;
+    if (newBest) { best = score; saveBest(); }
+    ui.pause.textContent = "Pause";
+    showOverlay("Crashed", `Score ${score}. ${newBest ? "New highscore!" : "Best: " + best + "."}`, "Play again");
+  }
+
+  function resolveRow(r) {
+    if (r.block[pLane]) { crash(); return true; }
+    if (r.coin[pLane]) {
+      r.coin[pLane] = false;
+      coinCount++;
+      burst(laneX(pLane), 1.0, PZ, LIME, 10);
+    }
+    return false;
+  }
+
+  function update(dt) {
+    elapsed += dt;
+    speed = Math.min(MAX_SPEED, START_SPEED + elapsed * 0.35);
+    const step = speed * dt;
+    dist += step;
+    sinceRow += step;
+    px += (laneX(pLane) - px) * Math.min(1, dt * 14);
+    if (sinceRow >= nextGap) {
+      spawnRow();
+      sinceRow = 0;
+      nextGap = nextGapFor();
+    }
+    for (const r of rows) r.z -= step;
+    for (const r of rows) {
+      if (!r.done && r.z <= PZ) {
+        r.done = true;
+        if (resolveRow(r)) return;
+      }
+    }
+    rows = rows.filter((r) => r.z > -2);
+    score = Math.floor(dist / 2) + coinCount * 25;
+  }
+
+  function setText(node, t) {
+    if (node.textContent !== t) node.textContent = t;
+  }
+
+  function updateHud() {
+    setText(ui.score, String(score));
+    setText(ui.best, String(Math.max(best, score)));
+    setText(ui.tempo, "x" + (speed / START_SPEED).toFixed(2));
+    setText(ui.coins, String(coinCount));
+  }
+
+  function showOverlay(title, text, btn) {
+    ui.ovTitle.textContent = title;
+    ui.ovText.textContent = text;
+    ui.ovBtn.textContent = btn;
+    ui.overlay.classList.remove("hidden");
+  }
+
+  function hideOverlay() {
+    ui.overlay.classList.add("hidden");
+  }
+
+  function resetWorld() {
+    rows = [];
+    particles = [];
+    dist = 0;
+    elapsed = 0;
+    speed = START_SPEED;
+    sinceRow = 0;
+    nextGap = 5;
+    lastFree = [1];
+    pLane = 1;
+    px = laneX(1);
+    score = 0;
+    coinCount = 0;
+    shake = 0;
+    flash = 0;
+    newBest = false;
+  }
+
+  function startRun() {
+    resetWorld();
+    state = "running";
+    ui.pause.textContent = "Pause";
+    hideOverlay();
+  }
+
+  function togglePause() {
+    if (state === "running") {
+      state = "paused";
+      ui.pause.textContent = "Resume";
+      showOverlay("Paused", "Press P or Esc to continue.", "Resume");
+    } else if (state === "paused") {
+      state = "running";
+      ui.pause.textContent = "Pause";
+      hideOverlay();
+    }
+  }
+
+  function move(dir) {
+    if (state === "ready") startRun();
+    if (state !== "running") return;
+    pLane = clamp(pLane + dir, 0, LANES - 1);
+  }
+
+  ui.ovBtn.addEventListener("click", () => {
+    if (state === "paused") togglePause();
+    else startRun();
+  });
+  ui.restart.addEventListener("click", startRun);
+  ui.pause.addEventListener("click", () => {
+    if (state === "running" || state === "paused") togglePause();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    const k = e.code;
+    const onButton = e.target && e.target.tagName === "BUTTON";
+    if (k === "ArrowLeft" || k === "ArrowRight") e.preventDefault();
+    if (k === "ArrowLeft" || k === "KeyA") move(-1);
+    else if (k === "ArrowRight" || k === "KeyD") move(1);
+    else if (k === "KeyP" || k === "Escape") { if (state === "running" || state === "paused") togglePause(); }
+    else if ((k === "Space" || k === "Enter") && !onButton) {
+      e.preventDefault();
+      if (state === "ready" || state === "over") startRun();
+    }
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    tapStart = { x: e.clientX, y: e.clientY };
+  });
+  canvas.addEventListener("pointercancel", () => { tapStart = null; });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!tapStart) return;
+    const dx = e.clientX - tapStart.x;
+    tapStart = null;
+    if (state === "over" && performance.now() - overAt < 700) return;
+    if (state === "ready" || state === "over") { startRun(); return; }
+    if (state !== "running") return;
+    if (Math.abs(dx) > 28) {
+      move(dx < 0 ? -1 : 1);
+    } else {
+      const r = canvas.getBoundingClientRect();
+      move(e.clientX - r.left < r.width / 2 ? -1 : 1);
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && state === "running") togglePause();
+  });
+
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(stage);
+  else window.addEventListener("resize", resize);
+
+  function frame(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+    lastTime = now;
+    if (state === "running") update(dt);
+    render(dt);
+    updateHud();
+    requestAnimationFrame(frame);
+  }
+
+  resize();
+  resetWorld();
+  showOverlay(
+    "3D Neon Runner",
+    "Dodge the neon blocks, grab the diamonds and beat your best score. Switch lanes with the arrow keys or A and D. On touch, swipe or tap the left or right half.",
+    "Start run"
+  );
+  requestAnimationFrame((t) => { lastTime = t; frame(t); });
+})();
+</script>
+</body>
+</html>
