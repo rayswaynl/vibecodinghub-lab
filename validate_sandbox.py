@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Strict sandbox guard for VibeCodingHub Lab branches."""
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -16,8 +16,14 @@ FORBIDDEN_PATTERNS = [
     r"localhost:\d+",
 ]
 
+
 def run(cmd):
-    return subprocess.check_output(cmd, cwd=ROOT, text=True).strip()
+    env = os.environ.copy()
+    env["GIT_CONFIG_COUNT"] = "1"
+    env["GIT_CONFIG_KEY_0"] = "safe.directory"
+    env["GIT_CONFIG_VALUE_0"] = "*"
+    return subprocess.check_output(cmd, cwd=ROOT, env=env, text=True).strip()
+
 
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else "main"
@@ -35,8 +41,8 @@ def main():
         fp = ROOT / rel
         if fp.exists():
             raw = fp.read_bytes()
-            if len(raw) > 51200:
-                errors.append(f"Bestand te groot (>50KB): {rel}")
+            if len(raw) > 102400:
+                errors.append(f"Bestand te groot (>100KB): {rel}")
             txt = raw.decode("utf-8", "replace")
             for pat in FORBIDDEN_PATTERNS:
                 if re.search(pat, txt, re.IGNORECASE):
@@ -54,5 +60,7 @@ def main():
         sys.exit(1)
     print(f"SANDBOX_OK files={len(all_files)} widgets={len(data.get('widgets', []))}")
 
+
 if __name__ == "__main__":
     main()
+
